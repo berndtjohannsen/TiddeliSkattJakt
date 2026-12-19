@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1" />
+  <meta name="theme-color" content="#b91c1c" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="description" content="Santa's AR Hunt — a kids' Christmas treasure hunt with QR codes, NFC, and Santa in AR." />
+  <title>Santa's AR Hunt</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
+  <link rel="stylesheet" href="css/app.css" />
+  <script src="js/jsQR.min.js" defer></script>
+  <script src="js/qrcode.min.js" defer></script>
+  <script src="js/app.js" defer></script>
+</head>
+<body>
+  <video id="camera" playsinline muted autoplay></video>
+  <canvas id="scan-canvas" hidden></canvas>
+  <canvas id="light-canvas" hidden></canvas>
+
+  <header id="status-bar" class="status-bar" hidden>
+    <span id="qr-status" class="pill">QR: …</span>
+    <span id="nfc-status" class="pill">NFC: …</span>
+    <span id="progress-pill" class="pill gold">Clues 0/4</span>
+  </header>
+
+  <div id="hud" class="hud" hidden>
+    <button type="button" id="btn-simulate" class="hud-btn" title="Simulate">🧪</button>
+    <button type="button" id="btn-editor" class="hud-btn" title="Clue editor">✏️</button>
+    <button type="button" id="btn-print" class="hud-btn" title="Print QR cards">🖨️</button>
+  </div>
+
+  <div id="scan-hint" class="scan-hint" hidden>
+    Point the camera at a clue card, or tap a tag if this device has NFC.
+  </div>
+
+  <div id="camera-banner" class="banner" hidden>
+    <p id="camera-error-text"></p>
+    <div class="banner-actions">
+      <button type="button" id="btn-retry-camera" class="btn small">Retry</button>
+      <button type="button" id="btn-dismiss-banner" class="btn small ghost">Dismiss</button>
+    </div>
+  </div>
+
+  <section id="start-screen" class="start-screen" aria-live="polite">
+    <div class="snow" aria-hidden="true"></div>
+    <div class="start-card">
+      <p class="eyebrow">Christmas treasure hunt</p>
+      <h1>Santa's AR Hunt</h1>
+      <p class="lede">Find the hidden clue cards. Santa pops out, tells the next riddle, and leaves three stars to collect.</p>
+      <ol class="how-to">
+        <li>Hide the printed QR cards or NFC tags around the house.</li>
+        <li>Tap start, then scan clues in order.</li>
+        <li>Look around — Santa stays in the room until you find the treasure.</li>
+      </ol>
+      <button type="button" id="btn-start" class="btn start-btn">Start the Hunt!</button>
+      <p class="fine-print">Works in Chrome on Android phones with NFC and on tablets that scan QR cards.</p>
+    </div>
+  </section>
+
+  <div id="ar-layer" class="ar-layer" hidden>
+    <div id="santa-anchor" class="santa-anchor">
+      <div id="santa-glow" class="santa-glow"></div>
+      <div id="santa-figure" class="santa-figure" aria-hidden="true">
+        <svg viewBox="0 0 220 280" class="santa-svg">
+          <ellipse class="santa-shadow" cx="110" cy="268" rx="62" ry="10" />
+          <g class="santa-body">
+            <ellipse cx="110" cy="198" rx="62" ry="58" fill="#c81e1e" />
+            <ellipse cx="110" cy="214" rx="48" ry="18" fill="#9f1239" />
+            <rect x="78" y="168" width="64" height="16" rx="6" fill="#111827" />
+            <rect x="100" y="164" width="20" height="24" rx="4" fill="#fbbf24" />
+            <ellipse cx="58" cy="188" rx="16" ry="28" fill="#c81e1e" />
+            <ellipse cx="162" cy="188" rx="16" ry="28" fill="#c81e1e" />
+            <circle class="santa-hand left" cx="48" cy="214" r="14" fill="#f8d7b0" />
+            <circle class="santa-hand right" cx="172" cy="214" r="14" fill="#f8d7b0" />
+            <ellipse cx="86" cy="248" rx="18" ry="12" fill="#1f2937" />
+            <ellipse cx="134" cy="248" rx="18" ry="12" fill="#1f2937" />
+          </g>
+          <g class="santa-head">
+            <circle cx="110" cy="108" r="46" fill="#f8d7b0" />
+            <ellipse cx="110" cy="128" rx="40" ry="28" fill="#f3f4f6" />
+            <ellipse cx="110" cy="118" rx="28" ry="16" fill="#e5e7eb" />
+            <circle class="santa-eye" cx="94" cy="100" r="5" fill="#1f2937" />
+            <circle class="santa-eye" cx="126" cy="100" r="5" fill="#1f2937" />
+            <circle cx="96" cy="98" r="1.6" fill="#fff" />
+            <circle cx="128" cy="98" r="1.6" fill="#fff" />
+            <ellipse cx="110" cy="112" rx="8" ry="6" fill="#f0a8a0" />
+            <path d="M96 124 Q110 136 124 124" fill="none" stroke="#b45309" stroke-width="3" stroke-linecap="round" />
+            <circle cx="78" cy="112" r="8" fill="#f9a8a8" opacity="0.7" />
+            <circle cx="142" cy="112" r="8" fill="#f9a8a8" opacity="0.7" />
+            <path d="M64 86 Q110 28 156 86 L148 96 Q110 52 72 96 Z" fill="#c81e1e" />
+            <ellipse cx="110" cy="88" rx="50" ry="12" fill="#f8fafc" />
+            <circle cx="158" cy="58" r="12" fill="#f8fafc" />
+          </g>
+        </svg>
+      </div>
+      <div id="speech-bubble" class="speech-bubble">
+        <p id="speech-text"></p>
+      </div>
+      <div id="stars" class="stars"></div>
+    </div>
+    <div id="edge-arrow" class="edge-arrow" hidden>←</div>
+    <button type="button" id="btn-center" class="btn center-btn" hidden>Center</button>
+  </div>
+
+  <div id="finale" class="finale" hidden>
+    <div class="finale-card">
+      <div class="treasure">🎁</div>
+      <h2>You found the treasure!</h2>
+      <p>Santa is so proud of you. Merry Christmas!</p>
+      <button type="button" id="btn-play-again" class="btn">Hunt again</button>
+    </div>
+  </div>
+
+  <aside id="simulate-drawer" class="drawer" hidden>
+    <div class="drawer-head">
+      <h2>🧪 Simulate</h2>
+      <button type="button" id="btn-close-simulate" class="icon-close" aria-label="Close">×</button>
+    </div>
+    <p>Trigger a clue without a card or tag. Then drag the scene to test room panning.</p>
+    <div class="sim-grid">
+      <button type="button" class="btn sim-clue" data-clue="1">Clue 1</button>
+      <button type="button" class="btn sim-clue" data-clue="2">Clue 2</button>
+      <button type="button" class="btn sim-clue" data-clue="3">Clue 3</button>
+      <button type="button" class="btn sim-clue" data-clue="finale">Finale</button>
+    </div>
+    <p class="fine-print">Drag anywhere on the camera view to pan. Use Center if Santa is pinned to an edge.</p>
+  </aside>
+
+  <div id="editor-modal" class="modal" hidden>
+    <div class="modal-card">
+      <div class="drawer-head">
+        <h2>Clue editor</h2>
+        <button type="button" id="btn-close-editor" class="icon-close" aria-label="Close">×</button>
+      </div>
+      <form id="clue-form">
+        <label>Clue 1
+          <textarea id="edit-1" rows="3"></textarea>
+        </label>
+        <label>Clue 2
+          <textarea id="edit-2" rows="3"></textarea>
+        </label>
+        <label>Clue 3
+          <textarea id="edit-3" rows="3"></textarea>
+        </label>
+        <label>Finale
+          <textarea id="edit-finale" rows="3"></textarea>
+        </label>
+        <div class="modal-actions">
+          <button type="submit" class="btn">Save clues</button>
+          <button type="button" id="btn-reset-hunt" class="btn danger">Reset Hunt</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="print-modal" class="modal" hidden>
+    <div class="modal-card wide">
+      <div class="drawer-head no-print">
+        <h2>Printable QR cards</h2>
+        <button type="button" id="btn-close-print" class="icon-close" aria-label="Close">×</button>
+      </div>
+      <p class="no-print">These cards use this site's address. Print them, hide them, and scan with the hunt camera.</p>
+      <div id="print-cards" class="print-cards"></div>
+      <div class="modal-actions no-print">
+        <button type="button" id="btn-do-print" class="btn">Print cards</button>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

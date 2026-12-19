@@ -1,0 +1,26 @@
+{
+  "name": "Santa's AR Hunt",
+  "short_name": "AR Hunt",
+  "description": "A kids' Christmas treasure hunt with QR codes, NFC tags, and Santa in AR.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b1d36",
+  "theme_color": "#b91c1c",
+  "lang": "en",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

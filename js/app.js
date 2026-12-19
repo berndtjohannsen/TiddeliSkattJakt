@@ -1,0 +1,776 @@
+(function () {
+  "use strict";
+
+  const STORAGE_KEY = "santas-ar-hunt-v1";
+  const CLUE_ORDER = ["1", "2", "3", "finale"];
+  const SCAN_MS = 180;
+  const NFC_DEBOUNCE_MS = 3000;
+  const QR_DEBOUNCE_MS = 2500;
+  const LIGHT_MS = 1200;
+  const DEFAULT_CLUES = {
+    "1": "Ho ho ho! You found the first clue. The next card is hiding near something warm and cozy, like a sofa or a favorite blanket.",
+    "2": "Wonderful work! Santa's second riddle: look where the family keeps cold treats and midnight snacks.",
+    "3": "Almost there, little elf! The third clue is waiting near coats, shoes, or the front door.",
+    finale: "You did it! Follow the sparkle to the Christmas tree. Your treasure is waiting nearby."
+  };
+  const REDIRECT_LINES = [
+    "Ho ho! Slow down, little elf. Let's find clue {n} first!",
+    "Not yet! Santa still needs you to find clue {n}.",
+    "That card is a sneaky one. Hunt for clue {n} next!"
+  ];
+
+  const state = {
+    started: false,
+    found: [],
+    clues: { ...DEFAULT_CLUES },
+    stars: {},
+    stream: null,
+    detector: null,
+    qrEngine: "jsQR",
+    nfcReady: false,
+    scanning: false,
+    scanTimer: 0,
+    lightTimer: 0,
+    lastQrAt: 0,
+    lastQrId: "",
+    lastNfcAt: 0,
+    wakeLock: null,
+    santaVisible: false,
+    expectedPop: false,
+    anchor: { x: 0, y: 0, scale: 1 },
+    pan: { x: 0, y: 0 },
+    drag: { active: false, x: 0, y: 0, panX: 0, panY: 0 },
+    orient: { active: false, beta0: 0, gamma0: 0 },
+    brightness: 1,
+    currentClue: null
+  };
+
+  const els = {};
+
+  function $(id) {
+    return document.getElementById(id);
+  }
+
+  function cacheDom() {
+    [
+      "camera", "scan-canvas", "light-canvas", "status-bar", "qr-status", "nfc-status",
+      "progress-pill", "hud", "btn-simulate", "btn-editor", "btn-print", "scan-hint",
+      "camera-banner", "camera-error-text", "btn-retry-camera", "btn-dismiss-banner",
+      "start-screen", "btn-start", "ar-layer", "santa-anchor", "santa-glow", "speech-text",
+      "stars", "edge-arrow", "btn-center", "finale", "btn-play-again", "simulate-drawer",
+      "btn-close-simulate", "editor-modal", "btn-close-editor", "clue-form", "edit-1",
+      "edit-2", "edit-3", "edit-finale", "btn-reset-hunt", "print-modal", "btn-close-print",
+      "print-cards", "btn-do-print"
+    ].forEach((id) => {
+      els[id] = $(id);
+    });
+  }
+
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      if (Array.isArray(saved.found)) state.found = saved.found.filter((id) => CLUE_ORDER.includes(id));
+      if (saved.clues && typeof saved.clues === "object") {
+        CLUE_ORDER.forEach((id) => {
+          if (typeof saved.clues[id] === "string" && saved.clues[id].trim()) {
+            state.clues[id] = saved.clues[id].trim();
+          }
+        });
+      }
+      if (saved.stars && typeof saved.stars === "object") state.stars = saved.stars;
+    } catch (err) {
+      console.warn("Could not load hunt state", err);
+    }
+  }
+
+  function saveState() {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      found: state.found,
+      clues: state.clues,
+      stars: state.stars
+    }));
+  }
+
+  function nextNeeded() {
+    return CLUE_ORDER.find((id) => !state.found.includes(id)) || null;
+  }
+
+  function updateProgress() {
+    els["progress-pill"].textContent = "Clues " + state.found.length + "/4";
+  }
+
+  function setQrStatus(label) {
+    els["qr-status"].textContent = "QR: " + label;
+  }
+
+  function setNfcStatus(label) {
+    els["nfc-status"].textContent = "NFC: " + label;
+  }
+
+  function showBanner(message) {
+    els["camera-error-text"].textContent = message;
+    els["camera-banner"].hidden = false;
+  }
+
+  function hideBanner() {
+    els["camera-banner"].hidden = true;
+  }
+
+  function speak(text) {
+    if (!("speechSynthesis" in window) || !text) return;
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.rate = 0.95;
+    utter.pitch = 1.05;
+    utter.lang = "en-US";
+    window.speechSynthesis.speak(utter);
+  }
+
+  function unlockSpeech() {
+    if (!("speechSynthesis" in window)) return;
+    const warm = new SpeechSynthesisUtterance(" ");
+    warm.volume = 0;
+    window.speechSynthesis.speak(warm);
+  }
+
+  async function requestWakeLock() {
+    if (!("wakeLock" in navigator)) return;
+    try {
+      state.wakeLock = await navigator.wakeLock.request("screen");
+      state.wakeLock.addEventListener("release", () => {
+        state.wakeLock = null;
+      });
+    } catch (err) {
+      console.warn("Wake lock unavailable", err);
+    }
+  }
+
+  async function startCamera() {
+    hideBanner();
+    stopCamera();
+    const attempts = [
+      { video: { facingMode: "environment" }, audio: false },
+      { video: true, audio: false }
+    ];
+    let lastError = null;
+    for (const constraints of attempts) {
+      try {
+        state.stream = await navigator.mediaDevices.getUserMedia(constraints);
+        const video = els.camera;
+        video.setAttribute("playsinline", "");
+        video.setAttribute("muted", "");
+        video.setAttribute("autoplay", "");
+        video.playsInline = true;
+        video.muted = true;
+        video.autoplay = true;
+        video.srcObject = state.stream;
+        await video.play();
+        return true;
+      } catch (err) {
+        lastError = err;
+      }
+    }
+    const name = lastError && lastError.name ? lastError.name : "Error";
+    const message = lastError && lastError.message ? lastError.message : "Camera access failed";
+    showBanner(name + " - " + message);
+    return false;
+  }
+
+  function stopCamera() {
+    if (state.stream) {
+      state.stream.getTracks().forEach((track) => track.stop());
+      state.stream = null;
+    }
+    els.camera.srcObject = null;
+  }
+
+  function setupDetector() {
+    if ("BarcodeDetector" in window) {
+      try {
+        state.detector = new BarcodeDetector({ formats: ["qr_code"] });
+        state.qrEngine = "Native";
+        setQrStatus("Native");
+        return;
+      } catch (err) {
+        state.detector = null;
+      }
+    }
+    state.qrEngine = "jsQR";
+    setQrStatus(typeof jsQR === "function" ? "jsQR" : "Unavailable");
+    if (typeof jsQR !== "function") {
+      window.setTimeout(() => {
+        if (typeof jsQR === "function") setQrStatus("jsQR");
+      }, 400);
+    }
+  }
+
+  function videoReady() {
+    const video = els.camera;
+    return video.readyState >= 2 && video.videoWidth > 0;
+  }
+
+  function mapVideoPoint(vx, vy) {
+    const video = els.camera;
+    const rect = video.getBoundingClientRect();
+    const vw = video.videoWidth;
+    const vh = video.videoHeight;
+    const scale = Math.max(rect.width / vw, rect.height / vh);
+    const dispW = vw * scale;
+    const dispH = vh * scale;
+    const offX = (rect.width - dispW) / 2;
+    const offY = (rect.height - dispH) / 2;
+    return {
+      x: rect.left + offX + vx * scale,
+      y: rect.top + offY + vy * scale,
+      scale: scale
+    };
+  }
+
+  function boxFromNative(code) {
+    const box = code.boundingBox;
+    const corners = code.cornerPoints || [];
+    let cx;
+    let cy;
+    let size;
+    if (corners.length >= 4) {
+      cx = corners.reduce((sum, p) => sum + p.x, 0) / corners.length;
+      cy = corners.reduce((sum, p) => sum + p.y, 0) / corners.length;
+      const w = Math.hypot(corners[1].x - corners[0].x, corners[1].y - corners[0].y);
+      const h = Math.hypot(corners[3].x - corners[0].x, corners[3].y - corners[0].y);
+      size = Math.max(w, h);
+    } else if (box) {
+      cx = box.x + box.width / 2;
+      cy = box.y + box.height / 2;
+      size = Math.max(box.width, box.height);
+    } else {
+      return null;
+    }
+    const mapped = mapVideoPoint(cx, cy);
+    return { x: mapped.x, y: mapped.y, size: size * mapped.scale };
+  }
+
+  function boxFromJsQr(code) {
+    const loc = code.location;
+    const cx = (loc.topLeftCorner.x + loc.topRightCorner.x + loc.bottomLeftCorner.x + loc.bottomRightCorner.x) / 4;
+    const cy = (loc.topLeftCorner.y + loc.topRightCorner.y + loc.bottomLeftCorner.y + loc.bottomRightCorner.y) / 4;
+    const w = Math.hypot(loc.topRightCorner.x - loc.topLeftCorner.x, loc.topRightCorner.y - loc.topLeftCorner.y);
+    const h = Math.hypot(loc.bottomLeftCorner.x - loc.topLeftCorner.x, loc.bottomLeftCorner.y - loc.topLeftCorner.y);
+    const mapped = mapVideoPoint(cx, cy);
+    return { x: mapped.x, y: mapped.y, size: Math.max(w, h) * mapped.scale };
+  }
+
+  function parseClueId(raw) {
+    if (raw == null) return null;
+    const text = String(raw).trim();
+    if (!text) return null;
+    const direct = normalizeClue(text);
+    if (direct) return direct;
+    try {
+      const url = new URL(text, window.location.href);
+      const fromQuery = normalizeClue(url.searchParams.get("clue"));
+      if (fromQuery) return fromQuery;
+    } catch (err) {
+      /* plain text that is not a clue id */
+    }
+    const match = text.match(/[?&]clue=([^&#\s]+)/i);
+    if (match) return normalizeClue(decodeURIComponent(match[1]));
+    return null;
+  }
+
+  function normalizeClue(value) {
+    if (value == null) return null;
+    const id = String(value).trim().toLowerCase();
+    return CLUE_ORDER.includes(id) ? id : null;
+  }
+
+  async function detectQr() {
+    if (!videoReady()) return null;
+    const video = els.camera;
+    if (state.detector) {
+      try {
+        const codes = await state.detector.detect(video);
+        if (codes && codes.length) {
+          const code = codes[0];
+          return { text: code.rawValue || "", box: boxFromNative(code) };
+        }
+        return null;
+      } catch (err) {
+        state.detector = null;
+        state.qrEngine = "jsQR";
+        setQrStatus("jsQR");
+      }
+    }
+    if (typeof jsQR !== "function") return null;
+    const canvas = els["scan-canvas"];
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const result = jsQR(image.data, image.width, image.height, { inversionAttempts: "dontInvert" });
+    if (!result) return null;
+    return { text: result.data || "", box: boxFromJsQr(result) };
+  }
+
+  async function scanLoop() {
+    if (!state.scanning) return;
+    try {
+      const hit = await detectQr();
+      if (hit) {
+        const clueId = parseClueId(hit.text);
+        if (clueId) {
+          const now = Date.now();
+          if (!(clueId === state.lastQrId && now - state.lastQrAt < QR_DEBOUNCE_MS)) {
+            state.lastQrAt = now;
+            state.lastQrId = clueId;
+            handleClue(clueId, hit.box, "qr");
+          }
+        }
+      }
+    } catch (err) {
+      console.warn("Scan loop error", err);
+    }
+    state.scanTimer = window.setTimeout(scanLoop, SCAN_MS);
+  }
+
+  function decodeNdefRecord(record) {
+    if (!record || !record.data) return "";
+    const view = record.data;
+    const bytes = new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
+    if (record.recordType === "text") {
+      const langLen = bytes[0] & 0x3f;
+      const encoding = (bytes[0] & 0x80) ? "utf-16" : (record.encoding || "utf-8");
+      return new TextDecoder(encoding).decode(bytes.subarray(1 + langLen));
+    }
+    try {
+      return new TextDecoder(record.encoding || "utf-8").decode(bytes);
+    } catch (err) {
+      return "";
+    }
+  }
+
+  async function startNfc() {
+    if (!("NDEFReader" in window)) {
+      state.nfcReady = false;
+      setNfcStatus("Unsupported");
+      return;
+    }
+    try {
+      const ndef = new NDEFReader();
+      await ndef.scan();
+      ndef.addEventListener("reading", (event) => {
+        const now = Date.now();
+        if (now - state.lastNfcAt < NFC_DEBOUNCE_MS) return;
+        const records = (event.message && event.message.records) || [];
+        for (const record of records) {
+          const payload = decodeNdefRecord(record) || event.serialNumber || "";
+          const clueId = parseClueId(payload);
+          if (clueId) {
+            state.lastNfcAt = now;
+            handleClue(clueId, defaultAnchor(), "nfc");
+            break;
+          }
+        }
+      });
+      ndef.addEventListener("readingerror", () => {
+        setNfcStatus("Ready");
+      });
+      state.nfcReady = true;
+      setNfcStatus("Ready");
+    } catch (err) {
+      state.nfcReady = false;
+      setNfcStatus("Unsupported");
+    }
+  }
+
+  function defaultAnchor() {
+    return {
+      x: window.innerWidth / 2,
+      y: window.innerHeight * 0.52,
+      size: Math.min(window.innerWidth, window.innerHeight) * 0.28
+    };
+  }
+
+  function scaleFromBox(box) {
+    const size = box && box.size ? box.size : 180;
+    return Math.max(0.55, Math.min(1.65, size / 170));
+  }
+
+  function handleClue(clueId, box, source) {
+    if (!state.started) return;
+    const needed = nextNeeded();
+    const already = state.found.includes(clueId);
+    const inOrder = clueId === needed;
+    const preview = source === "simulate";
+
+    if (!inOrder && !preview) {
+      const line = already
+        ? "You already found that one! Next up is clue " + (needed || "the treasure") + "."
+        : REDIRECT_LINES[Math.floor(Math.random() * REDIRECT_LINES.length)].replace("{n}", needed === "finale" ? "the finale" : needed);
+      showSanta(box || defaultAnchor(), line, clueId, false);
+      return;
+    }
+
+    if (!preview && !state.found.includes(clueId)) {
+      state.found.push(clueId);
+      saveState();
+      updateProgress();
+    } else if (preview && inOrder && !state.found.includes(clueId)) {
+      state.found.push(clueId);
+      saveState();
+      updateProgress();
+    }
+    showSanta(box || defaultAnchor(), state.clues[clueId], clueId, true);
+    if (clueId === "finale" && state.found.includes("finale")) {
+      window.setTimeout(() => {
+        els.finale.hidden = false;
+      }, 4200);
+    }
+    if (source === "nfc") {
+      els["scan-hint"].textContent = "Tag found! Look around — Santa is in the room with you.";
+    }
+  }
+
+  function showSanta(box, text, clueId, withStars) {
+    state.currentClue = clueId;
+    state.anchor = {
+      x: box.x,
+      y: box.y,
+      scale: scaleFromBox(box)
+    };
+    state.pan = { x: 0, y: 0 };
+    state.orient.active = false;
+    els["ar-layer"].hidden = false;
+    els["santa-anchor"].classList.remove("pop");
+    void els["santa-anchor"].offsetWidth;
+    els["santa-anchor"].classList.add("pop");
+    els["speech-text"].textContent = text;
+    renderStars(clueId, withStars);
+    state.santaVisible = true;
+    updateSantaPose();
+    speak(text);
+    els["scan-hint"].hidden = true;
+  }
+
+  function renderStars(clueId, withStars) {
+    els.stars.innerHTML = "";
+    if (!withStars) return;
+    const collected = state.stars[clueId] || [false, false, false];
+    const spots = [
+      { left: "-18px", top: "118px" },
+      { left: "188px", top: "118px" },
+      { left: "86px", top: "248px" }
+    ];
+    spots.forEach((spot, index) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "star" + (collected[index] ? " got" : "");
+      btn.style.left = spot.left;
+      btn.style.top = spot.top;
+      btn.style.animationDelay = (index * 0.2) + "s";
+      btn.textContent = "⭐";
+      btn.setAttribute("aria-label", "Collect star " + (index + 1));
+      btn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        collected[index] = true;
+        state.stars[clueId] = collected;
+        saveState();
+        btn.classList.add("got");
+        speak("Yay!");
+      });
+      els.stars.appendChild(btn);
+    });
+  }
+
+  function clamp(value, min, max) {
+    return Math.max(min, Math.min(max, value));
+  }
+
+  function updateSantaPose() {
+    if (!state.santaVisible) return;
+    const desiredX = state.anchor.x + state.pan.x;
+    const desiredY = state.anchor.y + state.pan.y;
+    const marginX = 120;
+    const marginY = 130;
+    const minX = marginX;
+    const maxX = window.innerWidth - marginX;
+    const minY = marginY + 36;
+    const maxY = window.innerHeight - marginY;
+    const x = clamp(desiredX, minX, maxX);
+    const y = clamp(desiredY, minY, maxY);
+    const pinned = Math.abs(desiredX - x) > 1 || Math.abs(desiredY - y) > 1;
+    const anchor = els["santa-anchor"];
+    anchor.style.left = x + "px";
+    anchor.style.top = y + "px";
+    anchor.style.transform = "translate(-50%, -50%) scale(" + state.anchor.scale + ")";
+    anchor.style.filter = "brightness(" + state.brightness.toFixed(2) + ") drop-shadow(0 0 18px rgba(245, 196, 81, " + (0.25 + (1.15 - state.brightness) * 0.35).toFixed(2) + "))";
+
+    const arrow = els["edge-arrow"];
+    if (pinned) {
+      let symbol = "←";
+      let ax = x;
+      let ay = y;
+      if (desiredX < minX) {
+        symbol = "←";
+        ax = 28;
+      } else if (desiredX > maxX) {
+        symbol = "→";
+        ax = window.innerWidth - 28;
+      } else if (desiredY < minY) {
+        symbol = "↑";
+        ay = 56;
+      } else {
+        symbol = "↓";
+        ay = window.innerHeight - 56;
+      }
+      arrow.hidden = false;
+      arrow.textContent = symbol;
+      arrow.style.left = ax + "px";
+      arrow.style.top = ay + "px";
+      arrow.style.transform = "translate(-50%, -50%)";
+      els["btn-center"].hidden = false;
+    } else {
+      arrow.hidden = true;
+      els["btn-center"].hidden = true;
+    }
+  }
+
+  function onOrientation(event) {
+    if (!state.santaVisible) return;
+    if (event.beta == null || event.gamma == null) return;
+    if (!state.orient.active) {
+      state.orient.active = true;
+      state.orient.beta0 = event.beta;
+      state.orient.gamma0 = event.gamma;
+      return;
+    }
+    const dx = (event.gamma - state.orient.gamma0) * 7;
+    const dy = (event.beta - state.orient.beta0) * 7;
+    state.pan.x = dx;
+    state.pan.y = dy;
+    updateSantaPose();
+  }
+
+  function pointerDown(event) {
+    if (!state.santaVisible) return;
+    if (event.target.closest("button, .speech-bubble, .drawer, .modal, .hud, .status-bar")) return;
+    state.drag.active = true;
+    state.drag.x = event.clientX;
+    state.drag.y = event.clientY;
+    state.drag.panX = state.pan.x;
+    state.drag.panY = state.pan.y;
+  }
+
+  function pointerMove(event) {
+    if (!state.drag.active) return;
+    state.pan.x = state.drag.panX + (event.clientX - state.drag.x);
+    state.pan.y = state.drag.panY + (event.clientY - state.drag.y);
+    updateSantaPose();
+  }
+
+  function pointerUp() {
+    state.drag.active = false;
+  }
+
+  function sampleLighting() {
+    if (!state.started || !videoReady()) return;
+    const video = els.camera;
+    const canvas = els["light-canvas"];
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    const w = 32;
+    const h = 24;
+    canvas.width = w;
+    canvas.height = h;
+    ctx.drawImage(video, 0, 0, w, h);
+    const data = ctx.getImageData(0, 0, w, h).data;
+    let sum = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      sum += 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+    }
+    const avg = sum / (data.length / 4) / 255;
+    state.brightness = clamp(0.78 + avg * 0.42, 0.78, 1.18);
+    if (state.santaVisible) updateSantaPose();
+  }
+
+  function startLightLoop() {
+    window.clearInterval(state.lightTimer);
+    sampleLighting();
+    state.lightTimer = window.setInterval(sampleLighting, LIGHT_MS);
+  }
+
+  function fillEditor() {
+    els["edit-1"].value = state.clues["1"];
+    els["edit-2"].value = state.clues["2"];
+    els["edit-3"].value = state.clues["3"];
+    els["edit-finale"].value = state.clues.finale;
+  }
+
+  function clueUrl(id) {
+    const url = new URL(window.location.href);
+    url.search = "";
+    url.hash = "";
+    url.searchParams.set("clue", id);
+    return url.toString();
+  }
+
+  async function buildPrintCards() {
+    const host = els["print-cards"];
+    host.innerHTML = "";
+    for (const id of CLUE_ORDER) {
+      const card = document.createElement("article");
+      card.className = "qr-card";
+      const title = document.createElement("h3");
+      title.textContent = id === "finale" ? "Finale" : "Clue " + id;
+      const canvas = document.createElement("canvas");
+      const caption = document.createElement("p");
+      const payload = clueUrl(id);
+      caption.textContent = payload;
+      card.appendChild(title);
+      card.appendChild(canvas);
+      card.appendChild(caption);
+      host.appendChild(card);
+      if (window.QRCode && typeof QRCode.toCanvas === "function") {
+        await new Promise((resolve, reject) => {
+          const maybePromise = QRCode.toCanvas(canvas, payload, { width: 180, margin: 1 }, (err) => {
+            if (err) reject(err);
+            else resolve();
+          });
+          if (maybePromise && typeof maybePromise.then === "function") {
+            maybePromise.then(resolve).catch(reject);
+          }
+        });
+      } else {
+        caption.textContent = payload + " (QR library unavailable)";
+      }
+    }
+  }
+
+  function resetHunt() {
+    state.found = [];
+    state.stars = {};
+    state.currentClue = null;
+    saveState();
+    updateProgress();
+    els.finale.hidden = true;
+    els["ar-layer"].hidden = true;
+    state.santaVisible = false;
+    els["scan-hint"].hidden = !state.started;
+    els["scan-hint"].textContent = "Point the camera at a clue card, or tap a tag if this device has NFC.";
+  }
+
+  async function startHunt() {
+    unlockSpeech();
+    state.started = true;
+    els["start-screen"].hidden = true;
+    els["status-bar"].hidden = false;
+    els.hud.hidden = false;
+    els["scan-hint"].hidden = false;
+    setupDetector();
+    if (!("NDEFReader" in window)) setNfcStatus("Unsupported");
+    else setNfcStatus("…");
+    updateProgress();
+    await requestWakeLock();
+    const launchClue = parseClueId(window.location.href);
+    if (launchClue) handleClue(launchClue, defaultAnchor(), "url");
+    const cameraOk = await startCamera();
+    if (cameraOk) {
+      state.scanning = true;
+      scanLoop();
+      startLightLoop();
+    }
+    await startNfc();
+  }
+
+  function bindEvents() {
+    els["btn-start"].addEventListener("click", startHunt);
+    els["btn-retry-camera"].addEventListener("click", async () => {
+      const ok = await startCamera();
+      if (ok && !state.scanning) {
+        state.scanning = true;
+        scanLoop();
+        startLightLoop();
+      }
+    });
+    els["btn-dismiss-banner"].addEventListener("click", hideBanner);
+    els["btn-simulate"].addEventListener("click", () => {
+      els["simulate-drawer"].hidden = false;
+    });
+    els["btn-close-simulate"].addEventListener("click", () => {
+      els["simulate-drawer"].hidden = true;
+    });
+    document.querySelectorAll(".sim-clue").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        els["simulate-drawer"].hidden = true;
+        handleClue(btn.getAttribute("data-clue"), defaultAnchor(), "simulate");
+      });
+    });
+    els["btn-editor"].addEventListener("click", () => {
+      fillEditor();
+      els["editor-modal"].hidden = false;
+    });
+    els["btn-close-editor"].addEventListener("click", () => {
+      els["editor-modal"].hidden = true;
+    });
+    els["clue-form"].addEventListener("submit", (event) => {
+      event.preventDefault();
+      state.clues["1"] = els["edit-1"].value.trim() || DEFAULT_CLUES["1"];
+      state.clues["2"] = els["edit-2"].value.trim() || DEFAULT_CLUES["2"];
+      state.clues["3"] = els["edit-3"].value.trim() || DEFAULT_CLUES["3"];
+      state.clues.finale = els["edit-finale"].value.trim() || DEFAULT_CLUES.finale;
+      saveState();
+      els["editor-modal"].hidden = true;
+    });
+    els["btn-reset-hunt"].addEventListener("click", () => {
+      resetHunt();
+      els["editor-modal"].hidden = true;
+    });
+    els["btn-print"].addEventListener("click", async () => {
+      els["print-modal"].hidden = false;
+      await buildPrintCards();
+    });
+    els["btn-close-print"].addEventListener("click", () => {
+      els["print-modal"].hidden = true;
+    });
+    els["btn-do-print"].addEventListener("click", () => window.print());
+    els["btn-center"].addEventListener("click", () => {
+      state.pan = { x: 0, y: 0 };
+      state.orient.active = false;
+      updateSantaPose();
+    });
+    els["btn-play-again"].addEventListener("click", () => {
+      resetHunt();
+    });
+    els["ar-layer"].addEventListener("pointerdown", pointerDown);
+    window.addEventListener("pointermove", pointerMove);
+    window.addEventListener("pointerup", pointerUp);
+    window.addEventListener("resize", updateSantaPose);
+    window.addEventListener("deviceorientation", onOrientation);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && state.started) requestWakeLock();
+    });
+  }
+
+  function registerWorker() {
+    if (!("serviceWorker" in navigator)) return;
+    navigator.serviceWorker.register("sw.js").catch((err) => {
+      console.warn("Service worker registration failed", err);
+    });
+  }
+
+  function init() {
+    cacheDom();
+    loadState();
+    bindEvents();
+    updateProgress();
+    if (!("NDEFReader" in window)) setNfcStatus("Unsupported");
+    registerWorker();
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
+})();
