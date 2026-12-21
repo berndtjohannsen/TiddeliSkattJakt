@@ -42,8 +42,14 @@
     drag: { active: false, x: 0, y: 0, panX: 0, panY: 0 },
     orient: { active: false, beta0: 0, gamma0: 0 },
     brightness: 1,
-    currentClue: null
+    currentClue: null,
+    lastSpeech: "",
+    speechUnlocked: false
   };
+
+  let currentUtterance = null;
+  let speakTimer = 0;
+  let audioCtx = null;
 
   const els = {};
 
@@ -53,10 +59,11 @@
 
   function cacheDom() {
     [
-      "camera", "scan-canvas", "light-canvas", "status-bar", "qr-status", "nfc-status",
-      "progress-pill", "hud", "btn-simulate", "btn-editor", "btn-print", "scan-hint",
+      "camera", "scan-canvas", "scan-work-canvas", "light-canvas", "status-bar", "qr-status", "nfc-status",
+      "progress-pill", "hud", "btn-simulate", "btn-editor", "btn-print", "scan-hint", "scan-reticle",
       "camera-banner", "camera-error-text", "btn-retry-camera", "btn-dismiss-banner",
       "start-screen", "btn-start", "ar-layer", "santa-anchor", "santa-glow", "speech-text",
+      "speech-bubble", "speech-hint",
       "stars", "edge-arrow", "btn-center", "finale", "btn-play-again", "simulate-drawer",
       "btn-close-simulate", "editor-modal", "btn-close-editor", "clue-form", "edit-1",
       "edit-2", "edit-3", "edit-finale", "btn-reset-hunt", "print-modal", "btn-close-print",
@@ -118,21 +125,80 @@
     els["camera-banner"].hidden = true;
   }
 
-  function speak(text) {
+  function pickVoice() {
+    if (!("speechSynthesis" in window)) return null;
+    const voices = window.speechSynthesis.getVoices() || [];
+    return voices.find((voice) => /^en(-|_)/i.test(voice.lang) && /google/i.test(voice.name))
+      || voices.find((voice) => /^en(-|_)/i.test(voice.lang))
+      || voices[0]
+      || null;
+  }
+
+  function speakNow(text) {
     if (!("speechSynthesis" in window) || !text) return;
-    window.speechSynthesis.cancel();
+    const synth = window.speechSynthesis;
+    try {
+      if (synth.paused) synth.resume();
+    } catch (err) {
+      /* resume is best-effort on Android */
+    }
     const utter = new SpeechSynthesisUtterance(text);
     utter.rate = 0.95;
     utter.pitch = 1.05;
+    utter.volume = 1;
     utter.lang = "en-US";
-    window.speechSynthesis.speak(utter);
+    const voice = pickVoice();
+    if (voice) utter.voice = voice;
+    utter.onstart = () => {
+      state.speechUnlocked = true;
+    };
+    utter.onerror = () => {
+      if (els["speech-hint"]) els["speech-hint"].hidden = false;
+    };
+    currentUtterance = utter;
+    synth.speak(utter);
+  }
+
+  function speak(text) {
+    if (!("speechSynthesis" in window) || !text) return;
+    state.lastSpeech = text;
+    window.clearTimeout(speakTimer);
+    const synth = window.speechSynthesis;
+    if (synth.speaking || synth.pending) {
+      synth.cancel();
+      speakTimer = window.setTimeout(() => speakNow(text), 120);
+      return;
+    }
+    speakNow(text);
+  }
+
+  function unlockAudio() {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    try {
+      audioCtx = audioCtx || new Ctx();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      const buffer = audioCtx.createBuffer(1, 1, 22050);
+      const source = audioCtx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(audioCtx.destination);
+      source.start(0);
+    } catch (err) {
+      console.warn("Audio unlock failed", err);
+    }
   }
 
   function unlockSpeech() {
-    if (!("speechSynthesis" in window)) return;
-    const warm = new SpeechSynthesisUtterance(" ");
-    warm.volume = 0;
-    window.speechSynthesis.speak(warm);
+    unlockAudio();
+    if ("speechSynthesis" in window) {
+      window.speechSynthesis.getVoices();
+      speakNow("Ho ho ho! Let the hunt begin!");
+    }
+  }
+
+  function replaySpeech() {
+    unlockAudio();
+    speak(state.lastSpeech || els["speech-text"].textContent);
   }
 
   async function requestWakeLock() {
@@ -186,23 +252,30 @@
     els.camera.srcObject = null;
   }
 
-  function setupDetector() {
+  async function setupDetector() {
+    state.detector = null;
     if ("BarcodeDetector" in window) {
       try {
-        state.detector = new BarcodeDetector({ formats: ["qr_code"] });
-        state.qrEngine = "Native";
-        setQrStatus("Native");
-        return;
+        const formats = typeof BarcodeDetector.getSupportedFormats === "function"
+          ? await BarcodeDetector.getSupportedFormats()
+          : ["qr_code"];
+        if (!formats.length || formats.includes("qr_code")) {
+          state.detector = new BarcodeDetector({ formats: ["qr_code"] });
+        }
       } catch (err) {
         state.detector = null;
       }
     }
-    state.qrEngine = "jsQR";
-    setQrStatus(typeof jsQR === "function" ? "jsQR" : "Unavailable");
-    if (typeof jsQR !== "function") {
-      window.setTimeout(() => {
-        if (typeof jsQR === "function") setQrStatus("jsQR");
-      }, 400);
+    const jsReady = typeof jsQR === "function";
+    if (state.detector && jsReady) {
+      state.qrEngine = "Native+jsQR";
+      setQrStatus("Native+jsQR");
+    } else if (state.detector) {
+      state.qrEngine = "Native";
+      setQrStatus("Native");
+    } else {
+      state.qrEngine = "jsQR";
+      setQrStatus(jsReady ? "jsQR" : "Unavailable");
     }
   }
 
@@ -263,18 +336,24 @@
 
   function parseClueId(raw) {
     if (raw == null) return null;
-    const text = String(raw).trim();
+    const text = String(raw).replace(/^\uFEFF/, "").trim();
     if (!text) return null;
     const direct = normalizeClue(text);
     if (direct) return direct;
+    const labeled = text.match(/^(?:clue|kort|card)\s*[#:]?\s*(1|2|3|finale)$/i);
+    if (labeled) return normalizeClue(labeled[1]);
     try {
       const url = new URL(text, window.location.href);
       const fromQuery = normalizeClue(url.searchParams.get("clue"));
       if (fromQuery) return fromQuery;
+      const hash = url.hash.replace(/^#/, "");
+      const hashQuery = new URLSearchParams(hash.includes("=") ? hash : "");
+      const fromHash = normalizeClue(hashQuery.get("clue") || hash);
+      if (fromHash) return fromHash;
     } catch (err) {
       /* plain text that is not a clue id */
     }
-    const match = text.match(/[?&]clue=([^&#\s]+)/i);
+    const match = text.match(/(?:[?&#]|^)clue=([^&#\s]+)/i);
     if (match) return normalizeClue(decodeURIComponent(match[1]));
     return null;
   }
@@ -285,31 +364,82 @@
     return CLUE_ORDER.includes(id) ? id : null;
   }
 
-  async function detectQr() {
+  function grabVideoFrame() {
     if (!videoReady()) return null;
     const video = els.camera;
+    const canvas = els["scan-canvas"];
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+    }
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    return { canvas: canvas, ctx: ctx, width: canvas.width, height: canvas.height };
+  }
+
+  function scaleJsQrBox(code, scale, offsetX, offsetY) {
+    const loc = code.location;
+    const map = (point) => ({
+      x: offsetX + point.x / scale,
+      y: offsetY + point.y / scale
+    });
+    return {
+      data: code.data,
+      location: {
+        topLeftCorner: map(loc.topLeftCorner),
+        topRightCorner: map(loc.topRightCorner),
+        bottomLeftCorner: map(loc.bottomLeftCorner),
+        bottomRightCorner: map(loc.bottomRightCorner)
+      }
+    };
+  }
+
+  function scanRegionWithJsQr(frame, sx, sy, sw, sh) {
+    if (typeof jsQR !== "function") return null;
+    const work = els["scan-work-canvas"];
+    const ctx = work.getContext("2d", { willReadFrequently: true });
+    const maxSide = 720;
+    const scale = Math.min(1, maxSide / Math.max(sw, sh));
+    const dw = Math.max(1, Math.round(sw * scale));
+    const dh = Math.max(1, Math.round(sh * scale));
+    if (work.width !== dw || work.height !== dh) {
+      work.width = dw;
+      work.height = dh;
+    }
+    ctx.drawImage(frame.canvas, sx, sy, sw, sh, 0, 0, dw, dh);
+    const image = ctx.getImageData(0, 0, dw, dh);
+    const result = jsQR(image.data, image.width, image.height, { inversionAttempts: "attemptBoth" });
+    if (!result) return null;
+    return scaleJsQrBox(result, scale, sx, sy);
+  }
+
+  function detectWithJsQr(frame) {
+    const full = scanRegionWithJsQr(frame, 0, 0, frame.width, frame.height);
+    if (full) return full;
+    const cropW = Math.round(frame.width * 0.72);
+    const cropH = Math.round(frame.height * 0.72);
+    const sx = Math.round((frame.width - cropW) / 2);
+    const sy = Math.round((frame.height - cropH) / 2);
+    return scanRegionWithJsQr(frame, sx, sy, cropW, cropH);
+  }
+
+  async function detectQr() {
+    const frame = grabVideoFrame();
+    if (!frame) return null;
     if (state.detector) {
       try {
-        const codes = await state.detector.detect(video);
+        const codes = await state.detector.detect(frame.canvas);
         if (codes && codes.length) {
           const code = codes[0];
           return { text: code.rawValue || "", box: boxFromNative(code) };
         }
-        return null;
       } catch (err) {
         state.detector = null;
         state.qrEngine = "jsQR";
-        setQrStatus("jsQR");
+        setQrStatus(typeof jsQR === "function" ? "jsQR" : "Unavailable");
       }
     }
-    if (typeof jsQR !== "function") return null;
-    const canvas = els["scan-canvas"];
-    const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const result = jsQR(image.data, image.width, image.height, { inversionAttempts: "dontInvert" });
+    const result = detectWithJsQr(frame);
     if (!result) return null;
     return { text: result.data || "", box: boxFromJsQr(result) };
   }
@@ -327,6 +457,9 @@
             state.lastQrId = clueId;
             handleClue(clueId, hit.box, "qr");
           }
+        } else if (hit.text) {
+          els["scan-hint"].hidden = false;
+          els["scan-hint"].textContent = "QR read, but it is not a hunt clue.";
         }
       }
     } catch (err) {
@@ -452,6 +585,7 @@
     updateSantaPose();
     speak(text);
     els["scan-hint"].hidden = true;
+    els["scan-reticle"].hidden = true;
   }
 
   function renderStars(clueId, withStars) {
@@ -633,7 +767,7 @@
       host.appendChild(card);
       if (window.QRCode && typeof QRCode.toCanvas === "function") {
         await new Promise((resolve, reject) => {
-          const maybePromise = QRCode.toCanvas(canvas, payload, { width: 180, margin: 1 }, (err) => {
+          const maybePromise = QRCode.toCanvas(canvas, payload, { width: 320, margin: 4, errorCorrectionLevel: "M" }, (err) => {
             if (err) reject(err);
             else resolve();
           });
@@ -641,6 +775,8 @@
             maybePromise.then(resolve).catch(reject);
           }
         });
+        canvas.style.width = "220px";
+        canvas.style.height = "220px";
       } else {
         caption.textContent = payload + " (QR library unavailable)";
       }
@@ -658,6 +794,7 @@
     state.santaVisible = false;
     els["scan-hint"].hidden = !state.started;
     els["scan-hint"].textContent = "Point the camera at a clue card, or tap a tag if this device has NFC.";
+    els["scan-reticle"].hidden = !state.started;
   }
 
   async function startHunt() {
@@ -667,7 +804,8 @@
     els["status-bar"].hidden = false;
     els.hud.hidden = false;
     els["scan-hint"].hidden = false;
-    setupDetector();
+    els["scan-reticle"].hidden = false;
+    await setupDetector();
     if (!("NDEFReader" in window)) setNfcStatus("Unsupported");
     else setNfcStatus("…");
     updateProgress();
@@ -685,6 +823,22 @@
 
   function bindEvents() {
     els["btn-start"].addEventListener("click", startHunt);
+    els["speech-bubble"].addEventListener("click", (event) => {
+      event.stopPropagation();
+      replaySpeech();
+    });
+    els["speech-bubble"].addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        replaySpeech();
+      }
+    });
+    if ("speechSynthesis" in window) {
+      window.speechSynthesis.getVoices();
+      window.speechSynthesis.addEventListener("voiceschanged", () => {
+        window.speechSynthesis.getVoices();
+      });
+    }
     els["btn-retry-camera"].addEventListener("click", async () => {
       const ok = await startCamera();
       if (ok && !state.scanning) {

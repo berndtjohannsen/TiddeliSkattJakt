@@ -18,8 +18,10 @@
 </head>
 <body>
   <video id="camera" playsinline muted autoplay></video>
-  <canvas id="scan-canvas" hidden></canvas>
-  <canvas id="light-canvas" hidden></canvas>
+  <canvas id="scan-canvas" class="offscreen-canvas"></canvas>
+  <canvas id="scan-work-canvas" class="offscreen-canvas"></canvas>
+  <canvas id="light-canvas" class="offscreen-canvas"></canvas>
+  <div id="scan-reticle" class="scan-reticle" hidden aria-hidden="true"></div>
 
   <header id="status-bar" class="status-bar" hidden>
     <span id="qr-status" class="pill">QR: …</span>
@@ -97,8 +99,9 @@
           </g>
         </svg>
       </div>
-      <div id="speech-bubble" class="speech-bubble">
+      <div id="speech-bubble" class="speech-bubble" role="button" tabindex="0" aria-label="Hear Santa">
         <p id="speech-text"></p>
+        <p id="speech-hint" class="speech-hint">Tap to hear Santa</p>
       </div>
       <div id="stars" class="stars"></div>
     </div>

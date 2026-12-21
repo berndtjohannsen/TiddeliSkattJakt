@@ -1,4 +1,4 @@
-const CACHE = "santas-ar-hunt-v3";
+const CACHE = "santas-ar-hunt-v5";
 const ASSETS = [
   "./",
   "./index.html",
@@ -39,18 +39,14 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      const usable = cached && cached.ok;
-      const fetched = fetch(event.request)
-        .then((response) => {
-          if (cacheable(response)) {
-            const copy = response.clone();
-            caches.open(CACHE).then((cache) => cache.put(event.request, copy));
-          }
-          return response;
-        })
-        .catch(() => (usable ? cached : Promise.reject(new Error("offline"))));
-      return usable ? cached : fetched;
-    })
+    fetch(event.request)
+      .then((response) => {
+        if (cacheable(response)) {
+          const copy = response.clone();
+          caches.open(CACHE).then((cache) => cache.put(event.request, copy));
+        }
+        return response;
+      })
+      .catch(() => caches.match(event.request).then((cached) => cached || Promise.reject(new Error("offline"))))
   );
 });
