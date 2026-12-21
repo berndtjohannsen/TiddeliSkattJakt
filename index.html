@@ -18,6 +18,7 @@
 </head>
 <body>
   <video id="camera" playsinline muted autoplay></video>
+  <audio id="santa-voice" preload="auto" playsinline></audio>
   <canvas id="scan-canvas" class="offscreen-canvas"></canvas>
   <canvas id="scan-work-canvas" class="offscreen-canvas"></canvas>
   <canvas id="light-canvas" class="offscreen-canvas"></canvas>
@@ -46,7 +47,7 @@
       <h1>Santa's AR Hunt</h1>
       <p class="lede">Find the hidden cards. Santa will tell you the next riddle.</p>
       <button type="button" id="btn-start" class="btn start-btn">Start the Hunt!</button>
-      <p id="start-version" class="version-label">v1.2.0</p>
+      <p id="start-version" class="version-label">v1.3.0</p>
     </div>
   </section>
 
@@ -110,7 +111,7 @@
       <h2>Admin</h2>
       <button type="button" id="btn-close-admin" class="icon-close" aria-label="Close">×</button>
     </div>
-    <p id="admin-version" class="version-label">Version 1.2.0</p>
+    <p id="admin-version" class="version-label">Version 1.3.0</p>
     <div class="admin-status">
       <span id="qr-status" class="pill">QR: …</span>
       <span id="nfc-status" class="pill">NFC: …</span>

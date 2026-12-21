@@ -26,7 +26,7 @@ The hunt uses relative paths, so it works from that project URL.
 
 ## How to play
 
-1. Tap **Start the Hunt!** so the browser can unlock camera, NFC, and speech.
+1. Tap **Start the Hunt!** so the browser can unlock camera, NFC, and Santa's voice.
 2. Open the discreet gear icon for parent tools: print QR cards, edit clues, simulate, and reset.
 3. Hide the cards and scan them in order.
 

@@ -1,4 +1,4 @@
-const CACHE = "santas-ar-hunt-v6";
+const CACHE = "santas-ar-hunt-v7";
 const ASSETS = [
   "./",
   "./index.html",
@@ -8,7 +8,15 @@ const ASSETS = [
   "./js/qrcode.min.js",
   "./manifest.webmanifest",
   "./icons/icon-192.png",
-  "./icons/icon-512.png"
+  "./icons/icon-512.png",
+  "./audio/start.mp3",
+  "./audio/clue-1.mp3",
+  "./audio/clue-2.mp3",
+  "./audio/clue-3.mp3",
+  "./audio/finale.mp3",
+  "./audio/yay.mp3",
+  "./audio/redirect.mp3",
+  "./audio/already.mp3"
 ];
 
 function cacheable(response) {

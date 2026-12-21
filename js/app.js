@@ -1,7 +1,7 @@
 (function () {
   "use strict";
 
-  const APP_VERSION = "1.2.0";
+  const APP_VERSION = "1.3.0";
   const STORAGE_KEY = "santas-ar-hunt-v1";
   const CLUE_ORDER = ["1", "2", "3", "finale"];
   const SCAN_MS = 180;
@@ -19,6 +19,17 @@
     "Not yet! Santa still needs you to find clue {n}.",
     "That card is a sneaky one. Hunt for clue {n} next!"
   ];
+  const START_LINE = "Ho ho ho! Let the hunt begin!";
+  const VOICE_CLIPS = {
+    start: "audio/start.mp3",
+    "1": "audio/clue-1.mp3",
+    "2": "audio/clue-2.mp3",
+    "3": "audio/clue-3.mp3",
+    finale: "audio/finale.mp3",
+    yay: "audio/yay.mp3",
+    redirect: "audio/redirect.mp3",
+    already: "audio/already.mp3"
+  };
 
   const state = {
     started: false,
@@ -51,6 +62,7 @@
   let currentUtterance = null;
   let speakTimer = 0;
   let audioCtx = null;
+  let voicePlayer = null;
 
   const els = {};
 
@@ -65,7 +77,7 @@
       "scan-hint", "scan-reticle", "start-version", "admin-version",
       "camera-banner", "camera-error-text", "btn-retry-camera", "btn-dismiss-banner",
       "start-screen", "btn-start", "ar-layer", "santa-anchor", "santa-glow", "speech-text",
-      "speech-bubble", "speech-hint",
+      "speech-bubble", "speech-hint", "santa-voice",
       "stars", "edge-arrow", "btn-center", "finale", "btn-play-again",
       "editor-modal", "btn-close-editor", "clue-form", "edit-1",
       "edit-2", "edit-3", "edit-finale", "btn-reset-hunt", "print-modal", "btn-close-print",
@@ -151,6 +163,93 @@
       || null;
   }
 
+  function getVoicePlayer() {
+    if (voicePlayer) return voicePlayer;
+    voicePlayer = els["santa-voice"] || new Audio();
+    voicePlayer.preload = "auto";
+    voicePlayer.playsInline = true;
+    voicePlayer.setAttribute("playsinline", "");
+    voicePlayer.setAttribute("webkit-playsinline", "");
+    voicePlayer.volume = 1;
+    voicePlayer.addEventListener("playing", () => {
+      state.speechUnlocked = true;
+      if (els["speech-hint"]) els["speech-hint"].hidden = true;
+    });
+    voicePlayer.addEventListener("error", () => {
+      if (els["speech-hint"]) els["speech-hint"].hidden = false;
+    });
+    return voicePlayer;
+  }
+
+  function preloadVoiceClips() {
+    Object.keys(VOICE_CLIPS).forEach((key) => {
+      const clip = new Audio();
+      clip.preload = "auto";
+      clip.src = VOICE_CLIPS[key];
+    });
+  }
+
+  function clipForText(text) {
+    if (!text) return "";
+    if (text === START_LINE) return VOICE_CLIPS.start;
+    if (text === "Yay!") return VOICE_CLIPS.yay;
+    if (text === DEFAULT_CLUES["1"]) return VOICE_CLIPS["1"];
+    if (text === DEFAULT_CLUES["2"]) return VOICE_CLIPS["2"];
+    if (text === DEFAULT_CLUES["3"]) return VOICE_CLIPS["3"];
+    if (text === DEFAULT_CLUES.finale) return VOICE_CLIPS.finale;
+    if (text.indexOf("You already found that one!") === 0) return VOICE_CLIPS.already;
+    if (
+      text.indexOf("Ho ho! Slow down") === 0 ||
+      text.indexOf("Not yet!") === 0 ||
+      text.indexOf("That card is a sneaky") === 0
+    ) {
+      return VOICE_CLIPS.redirect;
+    }
+    return "";
+  }
+
+  function stopVoice() {
+    window.clearTimeout(speakTimer);
+    const player = voicePlayer || els["santa-voice"];
+    if (player) {
+      try {
+        player.pause();
+      } catch (err) {
+        /* pause is best-effort */
+      }
+    }
+    if ("speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch (err) {
+        /* cancel is best-effort on Android */
+      }
+    }
+  }
+
+  function playClip(src) {
+    if (!src) return false;
+    stopVoice();
+    const player = getVoicePlayer();
+    const absolute = new URL(src, window.location.href).href;
+    if (player.src === absolute) {
+      try {
+        player.currentTime = 0;
+      } catch (err) {
+        /* currentTime can fail before metadata is ready */
+      }
+    } else {
+      player.src = src;
+    }
+    const playPromise = player.play();
+    if (playPromise && typeof playPromise.then === "function") {
+      playPromise.catch(() => {
+        if (els["speech-hint"]) els["speech-hint"].hidden = false;
+      });
+    }
+    return true;
+  }
+
   function speakNow(text) {
     if (!("speechSynthesis" in window) || !text) return;
     const synth = window.speechSynthesis;
@@ -168,6 +267,7 @@
     if (voice) utter.voice = voice;
     utter.onstart = () => {
       state.speechUnlocked = true;
+      if (els["speech-hint"]) els["speech-hint"].hidden = true;
     };
     utter.onerror = () => {
       if (els["speech-hint"]) els["speech-hint"].hidden = false;
@@ -177,8 +277,14 @@
   }
 
   function speak(text) {
-    if (!("speechSynthesis" in window) || !text) return;
+    if (!text) return;
     state.lastSpeech = text;
+    const clip = clipForText(text);
+    if (clip) {
+      playClip(clip);
+      return;
+    }
+    if (!("speechSynthesis" in window)) return;
     window.clearTimeout(speakTimer);
     const synth = window.speechSynthesis;
     if (synth.speaking || synth.pending) {
@@ -207,10 +313,9 @@
 
   function unlockSpeech() {
     unlockAudio();
-    if ("speechSynthesis" in window) {
-      window.speechSynthesis.getVoices();
-      speakNow("Ho ho ho! Let the hunt begin!");
-    }
+    getVoicePlayer();
+    state.lastSpeech = START_LINE;
+    playClip(VOICE_CLIPS.start);
   }
 
   function replaySpeech() {
@@ -933,6 +1038,7 @@
     loadState();
     bindEvents();
     setVersionLabels();
+    preloadVoiceClips();
     updateProgress();
     if (!("NDEFReader" in window)) setNfcStatus("Unsupported");
     registerWorker();
