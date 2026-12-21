@@ -1,6 +1,7 @@
 (function () {
   "use strict";
 
+  const APP_VERSION = "1.2.0";
   const STORAGE_KEY = "santas-ar-hunt-v1";
   const CLUE_ORDER = ["1", "2", "3", "finale"];
   const SCAN_MS = 180;
@@ -59,13 +60,14 @@
 
   function cacheDom() {
     [
-      "camera", "scan-canvas", "scan-work-canvas", "light-canvas", "status-bar", "qr-status", "nfc-status",
-      "progress-pill", "hud", "btn-simulate", "btn-editor", "btn-print", "scan-hint", "scan-reticle",
+      "camera", "scan-canvas", "scan-work-canvas", "light-canvas", "kid-progress", "qr-status", "nfc-status",
+      "progress-pill", "btn-admin", "admin-panel", "btn-close-admin", "btn-editor", "btn-print",
+      "scan-hint", "scan-reticle", "start-version", "admin-version",
       "camera-banner", "camera-error-text", "btn-retry-camera", "btn-dismiss-banner",
       "start-screen", "btn-start", "ar-layer", "santa-anchor", "santa-glow", "speech-text",
       "speech-bubble", "speech-hint",
-      "stars", "edge-arrow", "btn-center", "finale", "btn-play-again", "simulate-drawer",
-      "btn-close-simulate", "editor-modal", "btn-close-editor", "clue-form", "edit-1",
+      "stars", "edge-arrow", "btn-center", "finale", "btn-play-again",
+      "editor-modal", "btn-close-editor", "clue-form", "edit-1",
       "edit-2", "edit-3", "edit-finale", "btn-reset-hunt", "print-modal", "btn-close-print",
       "print-cards", "btn-do-print"
     ].forEach((id) => {
@@ -105,7 +107,22 @@
   }
 
   function updateProgress() {
-    els["progress-pill"].textContent = "Clues " + state.found.length + "/4";
+    const label = state.found.length + "/4";
+    els["progress-pill"].textContent = "Clues " + label;
+    els["kid-progress"].textContent = "⭐ " + label;
+  }
+
+  function setVersionLabels() {
+    els["start-version"].textContent = "v" + APP_VERSION;
+    els["admin-version"].textContent = "Version " + APP_VERSION;
+  }
+
+  function openAdmin() {
+    els["admin-panel"].hidden = false;
+  }
+
+  function closeAdmin() {
+    els["admin-panel"].hidden = true;
   }
 
   function setQrStatus(label) {
@@ -689,7 +706,7 @@
 
   function pointerDown(event) {
     if (!state.santaVisible) return;
-    if (event.target.closest("button, .speech-bubble, .drawer, .modal, .hud, .status-bar")) return;
+    if (event.target.closest("button, .speech-bubble, .drawer, .modal, .admin-btn")) return;
     state.drag.active = true;
     state.drag.x = event.clientX;
     state.drag.y = event.clientY;
@@ -793,7 +810,7 @@
     els["ar-layer"].hidden = true;
     state.santaVisible = false;
     els["scan-hint"].hidden = !state.started;
-    els["scan-hint"].textContent = "Point the camera at a clue card, or tap a tag if this device has NFC.";
+    els["scan-hint"].textContent = "Find a clue card!";
     els["scan-reticle"].hidden = !state.started;
   }
 
@@ -801,8 +818,7 @@
     unlockSpeech();
     state.started = true;
     els["start-screen"].hidden = true;
-    els["status-bar"].hidden = false;
-    els.hud.hidden = false;
+    els["kid-progress"].hidden = false;
     els["scan-hint"].hidden = false;
     els["scan-reticle"].hidden = false;
     await setupDetector();
@@ -848,19 +864,17 @@
       }
     });
     els["btn-dismiss-banner"].addEventListener("click", hideBanner);
-    els["btn-simulate"].addEventListener("click", () => {
-      els["simulate-drawer"].hidden = false;
-    });
-    els["btn-close-simulate"].addEventListener("click", () => {
-      els["simulate-drawer"].hidden = true;
-    });
+    els["btn-admin"].addEventListener("click", openAdmin);
+    els["btn-close-admin"].addEventListener("click", closeAdmin);
     document.querySelectorAll(".sim-clue").forEach((btn) => {
       btn.addEventListener("click", () => {
-        els["simulate-drawer"].hidden = true;
+        closeAdmin();
+        if (!state.started) startHunt();
         handleClue(btn.getAttribute("data-clue"), defaultAnchor(), "simulate");
       });
     });
     els["btn-editor"].addEventListener("click", () => {
+      closeAdmin();
       fillEditor();
       els["editor-modal"].hidden = false;
     });
@@ -878,9 +892,10 @@
     });
     els["btn-reset-hunt"].addEventListener("click", () => {
       resetHunt();
-      els["editor-modal"].hidden = true;
+      closeAdmin();
     });
     els["btn-print"].addEventListener("click", async () => {
+      closeAdmin();
       els["print-modal"].hidden = false;
       await buildPrintCards();
     });
@@ -917,6 +932,7 @@
     cacheDom();
     loadState();
     bindEvents();
+    setVersionLabels();
     updateProgress();
     if (!("NDEFReader" in window)) setNfcStatus("Unsupported");
     registerWorker();

@@ -23,20 +23,12 @@
   <canvas id="light-canvas" class="offscreen-canvas"></canvas>
   <div id="scan-reticle" class="scan-reticle" hidden aria-hidden="true"></div>
 
-  <header id="status-bar" class="status-bar" hidden>
-    <span id="qr-status" class="pill">QR: …</span>
-    <span id="nfc-status" class="pill">NFC: …</span>
-    <span id="progress-pill" class="pill gold">Clues 0/4</span>
-  </header>
+  <div id="kid-progress" class="kid-progress" hidden>⭐ 0/4</div>
 
-  <div id="hud" class="hud" hidden>
-    <button type="button" id="btn-simulate" class="hud-btn" title="Simulate">🧪</button>
-    <button type="button" id="btn-editor" class="hud-btn" title="Clue editor">✏️</button>
-    <button type="button" id="btn-print" class="hud-btn" title="Print QR cards">🖨️</button>
-  </div>
+  <button type="button" id="btn-admin" class="admin-btn" aria-label="Admin" title="Admin">⚙</button>
 
   <div id="scan-hint" class="scan-hint" hidden>
-    Point the camera at a clue card, or tap a tag if this device has NFC.
+    Find a clue card!
   </div>
 
   <div id="camera-banner" class="banner" hidden>
@@ -52,14 +44,9 @@
     <div class="start-card">
       <p class="eyebrow">Christmas treasure hunt</p>
       <h1>Santa's AR Hunt</h1>
-      <p class="lede">Find the hidden clue cards. Santa pops out, tells the next riddle, and leaves three stars to collect.</p>
-      <ol class="how-to">
-        <li>Hide the printed QR cards or NFC tags around the house.</li>
-        <li>Tap start, then scan clues in order.</li>
-        <li>Look around — Santa stays in the room until you find the treasure.</li>
-      </ol>
+      <p class="lede">Find the hidden cards. Santa will tell you the next riddle.</p>
       <button type="button" id="btn-start" class="btn start-btn">Start the Hunt!</button>
-      <p class="fine-print">Works in Chrome on Android phones with NFC and on tablets that scan QR cards.</p>
+      <p id="start-version" class="version-label">v1.2.0</p>
     </div>
   </section>
 
@@ -118,19 +105,30 @@
     </div>
   </div>
 
-  <aside id="simulate-drawer" class="drawer" hidden>
+  <aside id="admin-panel" class="drawer admin-panel" hidden>
     <div class="drawer-head">
-      <h2>🧪 Simulate</h2>
-      <button type="button" id="btn-close-simulate" class="icon-close" aria-label="Close">×</button>
+      <h2>Admin</h2>
+      <button type="button" id="btn-close-admin" class="icon-close" aria-label="Close">×</button>
     </div>
-    <p>Trigger a clue without a card or tag. Then drag the scene to test room panning.</p>
+    <p id="admin-version" class="version-label">Version 1.2.0</p>
+    <div class="admin-status">
+      <span id="qr-status" class="pill">QR: …</span>
+      <span id="nfc-status" class="pill">NFC: …</span>
+      <span id="progress-pill" class="pill gold">Clues 0/4</span>
+    </div>
+    <div class="admin-actions">
+      <button type="button" id="btn-editor" class="btn">Edit clues</button>
+      <button type="button" id="btn-print" class="btn">Print QR cards</button>
+      <button type="button" id="btn-reset-hunt" class="btn danger">Reset Hunt</button>
+    </div>
+    <h3>Simulate</h3>
+    <p class="fine-print">Try a clue without a card or tag. Then drag the scene to test panning.</p>
     <div class="sim-grid">
       <button type="button" class="btn sim-clue" data-clue="1">Clue 1</button>
       <button type="button" class="btn sim-clue" data-clue="2">Clue 2</button>
       <button type="button" class="btn sim-clue" data-clue="3">Clue 3</button>
       <button type="button" class="btn sim-clue" data-clue="finale">Finale</button>
     </div>
-    <p class="fine-print">Drag anywhere on the camera view to pan. Use Center if Santa is pinned to an edge.</p>
   </aside>
 
   <div id="editor-modal" class="modal" hidden>
@@ -154,7 +152,6 @@
         </label>
         <div class="modal-actions">
           <button type="submit" class="btn">Save clues</button>
-          <button type="button" id="btn-reset-hunt" class="btn danger">Reset Hunt</button>
         </div>
       </form>
     </div>

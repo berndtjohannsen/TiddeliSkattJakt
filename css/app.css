@@ -53,16 +53,33 @@ html, body {
   pointer-events: none;
 }
 
-.status-bar {
+.kid-progress {
+  position: fixed;
+  top: calc(10px + var(--safe-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  background: rgba(7, 17, 31, 0.55);
+  border-radius: 999px;
+  padding: 6px 12px;
+  color: var(--gold);
+  font-size: 14px;
+  pointer-events: none;
+}
+
+.admin-btn {
   position: fixed;
   top: calc(8px + var(--safe-top));
-  left: 8px;
   right: 8px;
-  z-index: 20;
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-  pointer-events: none;
+  z-index: 55;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(7, 17, 31, 0.28);
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 18px;
+  line-height: 1;
 }
 
 .pill {
@@ -75,35 +92,39 @@ html, body {
 }
 .pill.gold { color: var(--gold); }
 
-.hud {
-  position: fixed;
-  right: 10px;
-  bottom: calc(12px + var(--safe-bottom));
-  z-index: 22;
-  display: flex;
-  gap: 8px;
-}
-.hud-btn {
-  width: 46px;
-  height: 46px;
-  border: 0;
-  border-radius: 14px;
-  background: rgba(7, 17, 31, 0.8);
-  color: white;
-  font-size: 20px;
-}
-
 .scan-hint {
   position: fixed;
   left: 12px;
   right: 12px;
-  bottom: calc(70px + var(--safe-bottom));
+  bottom: calc(18px + var(--safe-bottom));
   z-index: 18;
   text-align: center;
-  background: rgba(7, 17, 31, 0.72);
+  background: rgba(7, 17, 31, 0.55);
   border-radius: 14px;
   padding: 10px 12px;
-  font-size: 14px;
+  font-size: 16px;
+}
+
+.version-label {
+  margin: 10px 0 0;
+  color: rgba(203, 213, 225, 0.7);
+  font-size: 12px;
+  text-align: center;
+}
+
+.admin-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 14px 0;
+}
+.admin-actions {
+  display: grid;
+  gap: 8px;
+}
+.admin-panel h3 {
+  margin: 18px 0 6px;
+  font-size: 16px;
 }
 
 .banner {
@@ -297,7 +318,7 @@ h1 { margin: 8px 0 10px; font-size: clamp(32px, 8vw, 44px); }
   right: 0;
   bottom: 0;
   width: min(360px, 92vw);
-  z-index: 35;
+  z-index: 56;
   border-radius: 22px 0 0 22px;
   overflow: auto;
 }

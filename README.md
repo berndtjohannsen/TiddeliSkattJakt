@@ -27,8 +27,7 @@ The hunt uses relative paths, so it works from that project URL.
 ## How to play
 
 1. Tap **Start the Hunt!** so the browser can unlock camera, NFC, and speech.
-2. Print QR cards from the printer button, or write NFC tags with `1`, `2`, `3`, `finale`, or a URL such as `?clue=1`.
+2. Open the discreet gear icon for parent tools: print QR cards, edit clues, simulate, and reset.
 3. Hide the cards and scan them in order.
-4. Use **Simulate** to try clues without printed cards.
 
-Parent tools: clue editor, **Reset Hunt**, and printable QR cards.
+Parent tools live behind the admin gear. The current version is shown there and on the start screen.
