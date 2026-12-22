@@ -166,7 +166,9 @@
   }
 
   function usesRecordedEnglish() {
-    return langBase(state.speechLang) === "en" && state.speechVoice === "recorded";
+    if (langBase(state.speechLang) !== "en") return false;
+    if (isAndroid()) return true;
+    return state.speechVoice === "recorded";
   }
 
   function setVersionLabels() {
@@ -736,6 +738,14 @@
     return /back|rear|environment|world/i.test(label || "");
   }
 
+  function openedRearCamera(track, settings, attempt) {
+    const facing = (settings && settings.facingMode) || "";
+    const label = (track && track.label) || "";
+    if (facing === "user" || isFrontCamera(label)) return false;
+    if (facing === "environment" || isRearCamera(label)) return true;
+    return !!attempt.exactRear;
+  }
+
   function isMobileCamera() {
     return isAndroid() || /iPhone|iPad|iPod/i.test(navigator.userAgent || "");
   }
@@ -755,11 +765,13 @@
       attempts.push({
         label: "rear camera",
         requireRear: true,
+        exactRear: true,
         constraints: { video: { facingMode: { exact: "environment" } }, audio: false }
       });
       attempts.push({
         label: "rear camera",
         requireRear: true,
+        exactRear: false,
         constraints: { video: { facingMode: "environment" }, audio: false }
       });
       const rear = devices.filter((device) => isRearCamera(device.label) && !isVirtualCamera(device.label));
@@ -817,10 +829,12 @@
   async function startCamera() {
     hideBanner();
     stopCamera();
-    const attempts = await cameraAttempts();
+    let attempts = await cameraAttempts();
     let lastError = null;
     const failures = [];
-    for (const attempt of attempts) {
+    let refreshedDevices = false;
+    for (let index = 0; index < attempts.length; index++) {
+      const attempt = attempts[index];
       try {
         state.stream = await navigator.mediaDevices.getUserMedia(attempt.constraints);
         await attachCameraStream(state.stream);
@@ -828,21 +842,26 @@
         const settings = track && track.getSettings ? track.getSettings() : {};
         const facing = settings.facingMode || "";
         const label = (track && track.label) || attempt.label;
-        if (attempt.requireRear && (facing === "user" || isFrontCamera(label))) {
+        if (attempt.requireRear && !openedRearCamera(track, settings, attempt)) {
           failures.push(label + ": front camera");
           stopCamera();
-          continue;
+        } else {
+          const size = settings.width && settings.height ? " " + settings.width + "x" + settings.height : "";
+          logEvent("Camera started: " + label + (facing ? " (" + facing + ")" : "") + size + ".", "ok");
+          if (state.stream.getAudioTracks().length) {
+            logEvent("Camera opened a microphone track. That can mute phone speech.", "error");
+          }
+          return true;
         }
-        const size = settings.width && settings.height ? " " + settings.width + "x" + settings.height : "";
-        logEvent("Camera started: " + label + (facing ? " (" + facing + ")" : "") + size + ".", "ok");
-        if (state.stream.getAudioTracks().length) {
-          logEvent("Camera opened a microphone track. That can mute phone speech.", "error");
-        }
-        return true;
       } catch (err) {
         lastError = err;
         failures.push(attempt.label + ": " + (err && err.name ? err.name : "Error"));
         stopCamera();
+      }
+      if (isMobileCamera() && !refreshedDevices) {
+        refreshedDevices = true;
+        attempts = await cameraAttempts();
+        index = -1;
       }
     }
     const name = lastError && lastError.name ? lastError.name : "Error";
@@ -1048,12 +1067,22 @@
     if (!frame) return null;
     if (state.detector) {
       try {
-        const codes = await Promise.race([
-          state.detector.detect(frame.canvas),
-          new Promise((_, reject) => {
-            window.setTimeout(() => reject(new Error("BarcodeDetector timed out")), 700);
-          })
-        ]);
+        let codes = [];
+        try {
+          codes = await Promise.race([
+            state.detector.detect(els.camera),
+            new Promise((_, reject) => {
+              window.setTimeout(() => reject(new Error("BarcodeDetector timed out")), 700);
+            })
+          ]);
+        } catch (videoErr) {
+          codes = await Promise.race([
+            state.detector.detect(frame.canvas),
+            new Promise((_, reject) => {
+              window.setTimeout(() => reject(new Error("BarcodeDetector timed out")), 700);
+            })
+          ]);
+        }
         if (codes && codes.length) {
           const code = codes[0];
           return { text: code.rawValue || "", box: boxFromNative(code) };

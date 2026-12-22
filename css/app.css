@@ -29,13 +29,20 @@ html, body {
   z-index: 0;
 }
 
-.offscreen-canvas,
-#santa-voice {
+.offscreen-canvas {
   position: fixed;
   left: -9999px;
   top: 0;
   width: 1px;
   height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+#santa-voice {
+  position: absolute;
+  width: 0;
+  height: 0;
   opacity: 0;
   pointer-events: none;
 }
