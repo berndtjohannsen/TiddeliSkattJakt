@@ -242,12 +242,16 @@
       setSpeechStatus("This browser has no text-to-speech.", "error");
       return;
     }
+    if (usesRecordedEnglish()) {
+      setSpeechStatus("Recorded Santa is ready.", "ok");
+      return;
+    }
     const voices = listVoices();
     if (!voices.length) {
       setSpeechStatus("Phone voices are not loaded yet. Open Admin again in a moment, then tap Test voice.", "");
       return;
     }
-    setSpeechStatus("Phone speech ready. " + voices.length + " voice" + (voices.length === 1 ? "" : "s") + " found.", "ok");
+    setSpeechStatus("Using the phone's own speech for " + state.speechLang + ".", "ok");
   }
 
   function fillSelect(select, options, selected) {
@@ -269,15 +273,24 @@
   }
 
   function availableLangs(voices) {
-    const langs = [];
-    (voices || []).forEach((voice) => {
-      const clean = String(voice && voice.lang || "").trim();
-      if (!clean) return;
-      if (!langs.some((item) => normalizeLang(item) === normalizeLang(clean))) langs.push(clean);
+    const bases = ["en", "sv"];
+    (navigator.languages || [navigator.language || ""]).forEach((code) => {
+      const base = langBase(code);
+      if (base && bases.indexOf(base) === -1) bases.push(base);
     });
-    if (!langs.some((item) => langBase(item) === "en")) langs.push(recordedEnglishLang());
-    langs.sort((a, b) => languageLabel(a).localeCompare(languageLabel(b)));
-    return langs;
+    if (!isAndroid()) {
+      (voices || []).forEach((voice) => {
+        if (voice && voice.localService === false) return;
+        const base = langBase(voice && voice.lang);
+        if (base && bases.indexOf(base) === -1) bases.push(base);
+      });
+    }
+    return bases.map((base) => {
+      if (base === "en") return recordedEnglishLang();
+      if (base === "sv") return "sv-SE";
+      const match = (voices || []).find((voice) => langBase(voice && voice.lang) === base);
+      return (match && match.lang) || base;
+    });
   }
 
   function ensureAvailableSpeechLang(voices) {
@@ -325,14 +338,14 @@
       voiceOptions.push({ value: "recorded", label: "Recorded Santa" });
     }
     voiceOptions.push({ value: "", label: "Automatic phone voice" });
-    const matching = voices.filter((voice) => voiceMatches(voice, state.speechLang, false));
+    const matching = isAndroid() ? [] : voices.filter((voice) => voiceMatches(voice, state.speechLang, false));
     matching.forEach((voice) => {
       voiceOptions.push({
         value: voiceKey(voice),
         label: voice.name + " (" + voice.lang + ")"
       });
     });
-    if (!matching.length) {
+    if (!isAndroid() && !matching.length) {
       voiceOptions.push({ value: "__none", label: "No matching phone voice installed", disabled: true });
     }
     if (state.speechVoice && state.speechVoice !== "recorded" && !voiceOptions.some((option) => option.value === state.speechVoice)) {
@@ -468,8 +481,8 @@
     });
   }
 
-  function clipForText(text) {
-    if (!text || !usesRecordedEnglish()) return "";
+  function knownClip(text) {
+    if (!text) return "";
     if (text === START_LINE) return VOICE_CLIPS.start;
     if (text === "Yay!") return VOICE_CLIPS.yay;
     if (text === DEFAULT_CLUES["1"]) return VOICE_CLIPS["1"];
@@ -485,6 +498,19 @@
       return VOICE_CLIPS.redirect;
     }
     return "";
+  }
+
+  function playRecordedFallback(text) {
+    const clip = knownClip(text);
+    if (!clip) return false;
+    logEvent("Phone speech failed. Playing the recorded Santa clip instead.", "error");
+    playClip(clip);
+    return true;
+  }
+
+  function clipForText(text) {
+    if (!text || !usesRecordedEnglish()) return "";
+    return knownClip(text);
   }
 
   function stopVoice() {
@@ -579,8 +605,8 @@
     utter.rate = 0.95;
     utter.pitch = 1.05;
     utter.volume = 1;
-    const voice = allowVoice ? pickVoice() : null;
-    utter.lang = speechLangCode((voice && voice.lang) || state.speechLang);
+    const voice = allowVoice && !isAndroid() ? pickVoice() : null;
+    utter.lang = speechLangCode(isAndroid() ? state.speechLang : ((voice && voice.lang) || state.speechLang));
     if (voice) utter.voice = voice;
     let started = false;
     utter.onstart = () => {
@@ -607,6 +633,7 @@
       if (els["speech-hint"]) els["speech-hint"].hidden = false;
       setSpeechStatus("Phone speech failed: " + code + ". Check Text-to-speech settings and media volume.", "error");
       logEvent("Phone speech failed: " + code + ". Check Text-to-speech settings and media volume.", "error");
+      if (playRecordedFallback(text)) return;
       releaseCameraAfterSpeech();
     };
     currentUtterance = utter;
@@ -624,6 +651,7 @@
       }
       if (els["speech-hint"]) els["speech-hint"].hidden = false;
       logEvent("Phone speech did not start. On the Pixel, open Settings, search Text-to-speech, and turn media volume up.", "error");
+      if (playRecordedFallback(text)) return;
       releaseCameraAfterSpeech();
     }, isAndroid() ? 2500 : 1200);
   }
@@ -696,17 +724,48 @@
     }
   }
 
+  function isVirtualCamera(label) {
+    return /virtual|obs|manycam|snap camera/i.test(label || "");
+  }
+
+  async function cameraAttempts() {
+    let devices = [];
+    try {
+      devices = (await navigator.mediaDevices.enumerateDevices()).filter((device) => device.kind === "videoinput");
+    } catch (err) {
+      devices = [];
+    }
+    const real = devices.filter((device) => device.deviceId && !isVirtualCamera(device.label));
+    const virtual = devices.filter((device) => device.deviceId && isVirtualCamera(device.label));
+    const attempts = [];
+    if (isAndroid()) {
+      attempts.push({
+        label: "rear camera",
+        constraints: { video: { facingMode: { ideal: "environment" } }, audio: false }
+      });
+    }
+    real.concat(virtual).forEach((device) => {
+      attempts.push({
+        label: device.label || "camera",
+        constraints: { video: { deviceId: { exact: device.deviceId } }, audio: false }
+      });
+    });
+    attempts.push({
+      label: "default camera",
+      constraints: { video: true, audio: false }
+    });
+    return attempts;
+  }
+
   async function startCamera() {
     hideBanner();
     stopCamera();
-    const attempts = [
-      { video: { facingMode: "environment" }, audio: false },
-      { video: true, audio: false }
-    ];
+    const attempts = await cameraAttempts();
     let lastError = null;
-    for (const constraints of attempts) {
+    const failures = [];
+    for (const attempt of attempts) {
       try {
-        state.stream = await navigator.mediaDevices.getUserMedia(constraints);
+        state.stream = await navigator.mediaDevices.getUserMedia(attempt.constraints);
         const video = els.camera;
         video.setAttribute("playsinline", "");
         video.setAttribute("muted", "");
@@ -716,20 +775,26 @@
         video.autoplay = true;
         video.srcObject = state.stream;
         await video.play();
-        const tracks = state.stream.getTracks().map((track) => track.kind + (track.label ? ":" + track.label : "")).join(", ");
-        logEvent("Camera started (" + tracks + ").", "ok");
+        const track = state.stream.getVideoTracks()[0];
+        const settings = track && track.getSettings ? track.getSettings() : {};
+        const size = settings.width && settings.height ? " " + settings.width + "x" + settings.height : "";
+        logEvent("Camera started: " + ((track && track.label) || attempt.label) + size + ".", "ok");
         if (state.stream.getAudioTracks().length) {
           logEvent("Camera opened a microphone track. That can mute phone speech.", "error");
         }
         return true;
       } catch (err) {
         lastError = err;
+        failures.push(attempt.label + ": " + (err && err.name ? err.name : "Error"));
       }
     }
     const name = lastError && lastError.name ? lastError.name : "Error";
-    const message = lastError && lastError.message ? lastError.message : "Camera access failed";
-    showBanner(name + " - " + message);
-    logEvent("Camera failed: " + name + " - " + message, "error");
+    const busy = name === "NotReadableError";
+    const message = busy
+      ? "Camera is in use by another app. Close it, then tap Retry."
+      : (lastError && lastError.message ? lastError.message : "Camera access failed");
+    showBanner(busy ? message : name + " - " + message);
+    logEvent("Camera failed. " + failures.join("; "), "error");
     setQrStatus("Camera failed");
     return false;
   }
@@ -885,11 +950,11 @@
     };
   }
 
-  function scanRegionWithJsQr(frame, sx, sy, sw, sh) {
+  function scanRegionWithJsQr(frame, sx, sy, sw, sh, maxSide) {
     if (typeof jsQR !== "function") return null;
     const work = els["scan-work-canvas"];
     const ctx = work.getContext("2d", { willReadFrequently: true });
-    const maxSide = 720;
+    maxSide = maxSide || 640;
     const scale = Math.min(1, maxSide / Math.max(sw, sh));
     const dw = Math.max(1, Math.round(sw * scale));
     const dh = Math.max(1, Math.round(sh * scale));
@@ -905,13 +970,20 @@
   }
 
   function detectWithJsQr(frame) {
-    const full = scanRegionWithJsQr(frame, 0, 0, frame.width, frame.height);
-    if (full) return full;
-    const cropW = Math.round(frame.width * 0.72);
-    const cropH = Math.round(frame.height * 0.72);
-    const sx = Math.round((frame.width - cropW) / 2);
-    const sy = Math.round((frame.height - cropH) / 2);
-    return scanRegionWithJsQr(frame, sx, sy, cropW, cropH);
+    const crops = [
+      { w: 0.62, h: 0.62, max: 960 },
+      { w: 1, h: 1, max: 640 },
+      { w: 0.38, h: 0.38, max: 960 }
+    ];
+    for (const crop of crops) {
+      const sw = Math.max(1, Math.round(frame.width * crop.w));
+      const sh = Math.max(1, Math.round(frame.height * crop.h));
+      const sx = Math.round((frame.width - sw) / 2);
+      const sy = Math.round((frame.height - sh) / 2);
+      const hit = scanRegionWithJsQr(frame, sx, sy, sw, sh, crop.max);
+      if (hit) return hit;
+    }
+    return null;
   }
 
   async function detectQr() {
