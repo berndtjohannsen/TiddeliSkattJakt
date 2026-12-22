@@ -27,7 +27,22 @@ The hunt uses relative paths, so it works from that project URL.
 ## How to play
 
 1. Tap **Start the Hunt!** so the browser can unlock camera, NFC, and Santa's voice.
-2. Open the discreet gear icon for parent tools: print QR cards, edit clues, simulate, and reset.
+2. Open the discreet gear icon for parent tools: print QR cards, edit the introduction and clues, choose Santa's language and voice, simulate, and reset.
 3. Hide the cards and scan them in order.
 
 Parent tools live behind the admin gear. The current version is shown there and on the start screen.
+
+## Voice language
+
+Parents can change Santa's language and voice in Admin. The defaults live in `js/config.js`:
+
+```js
+window.SANTA_HUNT_CONFIG = {
+  lang: "en-US",
+  voice: "recorded"
+};
+```
+
+Use a BCP 47 code such as `en-US` or `sv-SE`. The hunt asks the phone for that language and prefers a matching installed voice. Some phones ignore the request or only have another language available.
+
+`recorded` keeps the English Santa clips, which are more reliable on some Android phones. Other languages, and any specifically chosen phone voice, use text-to-speech.

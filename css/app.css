@@ -127,6 +127,26 @@ html, body {
   margin: 18px 0 6px;
   font-size: 16px;
 }
+.admin-voice label {
+  display: block;
+  margin: 10px 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+.admin-voice select {
+  width: 100%;
+  margin-top: 6px;
+  border-radius: 12px;
+  border: 1px solid rgba(255,255,255,0.16);
+  background: #0b1728;
+  color: white;
+  padding: 10px;
+  font: inherit;
+}
+.admin-voice .btn {
+  width: 100%;
+  margin-top: 4px;
+}
 
 .banner {
   position: fixed;
@@ -345,7 +365,7 @@ h1 { margin: 8px 0 10px; font-size: clamp(32px, 8vw, 44px); }
 .modal {
   position: fixed;
   inset: 0;
-  z-index: 36;
+  z-index: 60;
   display: grid;
   place-items: center;
   padding: 16px;

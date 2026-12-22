@@ -1,7 +1,12 @@
 (function () {
   "use strict";
 
-  const APP_VERSION = "1.3.0";
+  const APP_VERSION = "1.6.0";
+  const CONFIG = readConfig();
+  const COMMON_LANGS = [
+    "en-US", "en-GB", "sv-SE", "nb-NO", "da-DK", "fi-FI",
+    "de-DE", "fr-FR", "es-ES", "it-IT", "nl-NL", "pl-PL", "pt-PT", "pt-BR"
+  ];
   const STORAGE_KEY = "santas-ar-hunt-v1";
   const CLUE_ORDER = ["1", "2", "3", "finale"];
   const SCAN_MS = 180;
@@ -56,7 +61,10 @@
     brightness: 1,
     currentClue: null,
     lastSpeech: "",
-    speechUnlocked: false
+    speechUnlocked: false,
+    speechLang: CONFIG.lang,
+    speechVoice: CONFIG.voice,
+    intro: START_LINE
   };
 
   let currentUtterance = null;
@@ -75,11 +83,12 @@
       "camera", "scan-canvas", "scan-work-canvas", "light-canvas", "kid-progress", "qr-status", "nfc-status",
       "progress-pill", "btn-admin", "admin-panel", "btn-close-admin", "btn-editor", "btn-print",
       "scan-hint", "scan-reticle", "start-version", "admin-version",
+      "admin-speech-lang", "admin-speech-voice", "btn-test-voice",
       "camera-banner", "camera-error-text", "btn-retry-camera", "btn-dismiss-banner",
       "start-screen", "btn-start", "ar-layer", "santa-anchor", "santa-glow", "speech-text",
       "speech-bubble", "speech-hint", "santa-voice",
       "stars", "edge-arrow", "btn-center", "finale", "btn-play-again",
-      "editor-modal", "btn-close-editor", "clue-form", "edit-1",
+      "editor-modal", "btn-close-editor", "clue-form", "edit-intro", "edit-1",
       "edit-2", "edit-3", "edit-finale", "btn-reset-hunt", "print-modal", "btn-close-print",
       "print-cards", "btn-do-print"
     ].forEach((id) => {
@@ -101,6 +110,11 @@
         });
       }
       if (saved.stars && typeof saved.stars === "object") state.stars = saved.stars;
+      if (typeof saved.speechLang === "string" && saved.speechLang.trim()) {
+        state.speechLang = saved.speechLang.trim();
+      }
+      if (typeof saved.speechVoice === "string") state.speechVoice = saved.speechVoice;
+      if (typeof saved.intro === "string" && saved.intro.trim()) state.intro = saved.intro.trim();
     } catch (err) {
       console.warn("Could not load hunt state", err);
     }
@@ -110,7 +124,10 @@
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
       found: state.found,
       clues: state.clues,
-      stars: state.stars
+      stars: state.stars,
+      speechLang: state.speechLang,
+      speechVoice: state.speechVoice,
+      intro: state.intro
     }));
   }
 
@@ -124,12 +141,144 @@
     els["kid-progress"].textContent = "⭐ " + label;
   }
 
+  function readConfig() {
+    const raw = window.SANTA_HUNT_CONFIG && typeof window.SANTA_HUNT_CONFIG === "object"
+      ? window.SANTA_HUNT_CONFIG
+      : {};
+    const lang = typeof raw.lang === "string" && raw.lang.trim() ? raw.lang.trim() : "en-US";
+    const voice = typeof raw.voice === "string" ? raw.voice : (langBaseSafe(lang) === "en" ? "recorded" : "");
+    return { lang: lang, voice: voice };
+  }
+
+  function langBaseSafe(code) {
+    return String(code || "").trim().replace(/_/g, "-").toLowerCase().split("-")[0];
+  }
+
+  function normalizeLang(code) {
+    return String(code || "").trim().replace(/_/g, "-").toLowerCase();
+  }
+
+  function langBase(code) {
+    return normalizeLang(code).split("-")[0];
+  }
+
+  function usesRecordedEnglish() {
+    return langBase(state.speechLang) === "en" && state.speechVoice === "recorded";
+  }
+
   function setVersionLabels() {
     els["start-version"].textContent = "v" + APP_VERSION;
     els["admin-version"].textContent = "Version " + APP_VERSION;
+    document.documentElement.lang = state.speechLang;
+  }
+
+  function languageLabel(code) {
+    try {
+      const names = new Intl.DisplayNames(["en"], { type: "language" });
+      const label = names.of(code);
+      if (label) return label + " (" + code + ")";
+    } catch (err) {
+      /* DisplayNames is optional */
+    }
+    return code;
+  }
+
+  function voiceKey(voice) {
+    if (!voice) return "";
+    return voice.voiceURI || (voice.name + "|" + voice.lang);
+  }
+
+  function listVoices() {
+    if (!("speechSynthesis" in window)) return [];
+    return window.speechSynthesis.getVoices() || [];
+  }
+
+  function fillSelect(select, options, selected) {
+    if (!select) return;
+    select.innerHTML = "";
+    options.forEach((option) => {
+      const el = document.createElement("option");
+      el.value = option.value;
+      el.textContent = option.label;
+      if (option.disabled) el.disabled = true;
+      select.appendChild(el);
+    });
+    const hasSelected = options.some((option) => option.value === selected && !option.disabled);
+    select.value = hasSelected ? selected : (options[0] ? options[0].value : "");
+  }
+
+  function fillSpeechControls() {
+    const voices = listVoices();
+    const langs = [];
+    COMMON_LANGS.concat(voices.map((voice) => voice.lang), [state.speechLang, CONFIG.lang]).forEach((code) => {
+      const clean = String(code || "").trim();
+      if (!clean) return;
+      if (!langs.some((item) => normalizeLang(item) === normalizeLang(clean))) langs.push(clean);
+    });
+    langs.sort((a, b) => languageLabel(a).localeCompare(languageLabel(b)));
+    fillSelect(
+      els["admin-speech-lang"],
+      langs.map((code) => ({ value: code, label: languageLabel(code) })),
+      state.speechLang
+    );
+
+    const voiceOptions = [];
+    if (langBase(state.speechLang) === "en") {
+      voiceOptions.push({ value: "recorded", label: "Recorded Santa" });
+    }
+    voiceOptions.push({ value: "", label: "Automatic phone voice" });
+    const matching = voices.filter((voice) => voiceMatches(voice, state.speechLang, false));
+    matching.forEach((voice) => {
+      voiceOptions.push({
+        value: voiceKey(voice),
+        label: voice.name + " (" + voice.lang + ")"
+      });
+    });
+    if (!matching.length) {
+      voiceOptions.push({ value: "__none", label: "No matching phone voice installed", disabled: true });
+    }
+    if (state.speechVoice && state.speechVoice !== "recorded" && !voiceOptions.some((option) => option.value === state.speechVoice)) {
+      voiceOptions.push({ value: state.speechVoice, label: "Saved voice" });
+    }
+    fillSelect(els["admin-speech-voice"], voiceOptions, state.speechVoice);
+  }
+
+  function applySpeechSettings() {
+    document.documentElement.lang = state.speechLang;
+    fillSpeechControls();
+    if (usesRecordedEnglish()) preloadVoiceClips();
+    saveState();
+  }
+
+  function onSpeechLangChange() {
+    const nextLang = els["admin-speech-lang"].value || CONFIG.lang;
+    const previousVoice = state.speechVoice;
+    state.speechLang = nextLang;
+    const matching = listVoices().some((voice) => voiceKey(voice) === previousVoice && voiceMatches(voice, nextLang, false));
+    if (langBase(nextLang) === "en") {
+      state.speechVoice = previousVoice === "recorded" || matching ? previousVoice : "recorded";
+    } else {
+      state.speechVoice = matching ? previousVoice : "";
+    }
+    applySpeechSettings();
+  }
+
+  function onSpeechVoiceChange() {
+    state.speechVoice = els["admin-speech-voice"].value;
+    applySpeechSettings();
+  }
+
+  function testSpeechVoice() {
+    unlockAudio();
+    if (usesRecordedEnglish()) {
+      playClip(VOICE_CLIPS.start);
+      return;
+    }
+    speakNow("Ho ho ho! This is Santa's voice.");
   }
 
   function openAdmin() {
+    fillSpeechControls();
     els["admin-panel"].hidden = false;
   }
 
@@ -154,11 +303,26 @@
     els["camera-banner"].hidden = true;
   }
 
+  function voiceMatches(voice, wanted, exact) {
+    const voiceLang = normalizeLang(voice && voice.lang);
+    const want = normalizeLang(wanted);
+    if (!voiceLang || !want) return false;
+    if (exact) return voiceLang === want;
+    return voiceLang === want || langBase(voiceLang) === langBase(want);
+  }
+
   function pickVoice() {
     if (!("speechSynthesis" in window)) return null;
     const voices = window.speechSynthesis.getVoices() || [];
-    return voices.find((voice) => /^en(-|_)/i.test(voice.lang) && /google/i.test(voice.name))
-      || voices.find((voice) => /^en(-|_)/i.test(voice.lang))
+    if (state.speechVoice && state.speechVoice !== "recorded") {
+      const chosen = voices.find((voice) => voiceKey(voice) === state.speechVoice);
+      if (chosen) return chosen;
+    }
+    const wanted = state.speechLang;
+    return voices.find((voice) => voiceMatches(voice, wanted, true) && /google/i.test(voice.name))
+      || voices.find((voice) => voiceMatches(voice, wanted, true))
+      || voices.find((voice) => voiceMatches(voice, wanted, false) && /google/i.test(voice.name))
+      || voices.find((voice) => voiceMatches(voice, wanted, false))
       || voices[0]
       || null;
   }
@@ -182,6 +346,7 @@
   }
 
   function preloadVoiceClips() {
+    if (!usesRecordedEnglish()) return;
     Object.keys(VOICE_CLIPS).forEach((key) => {
       const clip = new Audio();
       clip.preload = "auto";
@@ -190,7 +355,7 @@
   }
 
   function clipForText(text) {
-    if (!text) return "";
+    if (!text || !usesRecordedEnglish()) return "";
     if (text === START_LINE) return VOICE_CLIPS.start;
     if (text === "Yay!") return VOICE_CLIPS.yay;
     if (text === DEFAULT_CLUES["1"]) return VOICE_CLIPS["1"];
@@ -262,7 +427,7 @@
     utter.rate = 0.95;
     utter.pitch = 1.05;
     utter.volume = 1;
-    utter.lang = "en-US";
+    utter.lang = state.speechLang;
     const voice = pickVoice();
     if (voice) utter.voice = voice;
     utter.onstart = () => {
@@ -314,8 +479,7 @@
   function unlockSpeech() {
     unlockAudio();
     getVoicePlayer();
-    state.lastSpeech = START_LINE;
-    playClip(VOICE_CLIPS.start);
+    speak(state.intro);
   }
 
   function replaySpeech() {
@@ -857,6 +1021,7 @@
   }
 
   function fillEditor() {
+    els["edit-intro"].value = state.intro;
     els["edit-1"].value = state.clues["1"];
     els["edit-2"].value = state.clues["2"];
     els["edit-3"].value = state.clues["3"];
@@ -958,6 +1123,7 @@
       window.speechSynthesis.getVoices();
       window.speechSynthesis.addEventListener("voiceschanged", () => {
         window.speechSynthesis.getVoices();
+        fillSpeechControls();
       });
     }
     els["btn-retry-camera"].addEventListener("click", async () => {
@@ -971,6 +1137,9 @@
     els["btn-dismiss-banner"].addEventListener("click", hideBanner);
     els["btn-admin"].addEventListener("click", openAdmin);
     els["btn-close-admin"].addEventListener("click", closeAdmin);
+    els["admin-speech-lang"].addEventListener("change", onSpeechLangChange);
+    els["admin-speech-voice"].addEventListener("change", onSpeechVoiceChange);
+    els["btn-test-voice"].addEventListener("click", testSpeechVoice);
     document.querySelectorAll(".sim-clue").forEach((btn) => {
       btn.addEventListener("click", () => {
         closeAdmin();
@@ -988,6 +1157,7 @@
     });
     els["clue-form"].addEventListener("submit", (event) => {
       event.preventDefault();
+      state.intro = els["edit-intro"].value.trim() || START_LINE;
       state.clues["1"] = els["edit-1"].value.trim() || DEFAULT_CLUES["1"];
       state.clues["2"] = els["edit-2"].value.trim() || DEFAULT_CLUES["2"];
       state.clues["3"] = els["edit-3"].value.trim() || DEFAULT_CLUES["3"];
@@ -1038,6 +1208,7 @@
     loadState();
     bindEvents();
     setVersionLabels();
+    fillSpeechControls();
     preloadVoiceClips();
     updateProgress();
     if (!("NDEFReader" in window)) setNfcStatus("Unsupported");

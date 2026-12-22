@@ -12,6 +12,7 @@
   <link rel="icon" href="icons/icon-192.png" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
   <link rel="stylesheet" href="css/app.css" />
+  <script src="js/config.js" defer></script>
   <script src="js/jsQR.min.js" defer></script>
   <script src="js/qrcode.min.js" defer></script>
   <script src="js/app.js" defer></script>
@@ -47,7 +48,7 @@
       <h1>Santa's AR Hunt</h1>
       <p class="lede">Find the hidden cards. Santa will tell you the next riddle.</p>
       <button type="button" id="btn-start" class="btn start-btn">Start the Hunt!</button>
-      <p id="start-version" class="version-label">v1.3.0</p>
+      <p id="start-version" class="version-label">v1.6.0</p>
     </div>
   </section>
 
@@ -111,7 +112,7 @@
       <h2>Admin</h2>
       <button type="button" id="btn-close-admin" class="icon-close" aria-label="Close">×</button>
     </div>
-    <p id="admin-version" class="version-label">Version 1.3.0</p>
+    <p id="admin-version" class="version-label">Version 1.6.0</p>
     <div class="admin-status">
       <span id="qr-status" class="pill">QR: …</span>
       <span id="nfc-status" class="pill">NFC: …</span>
@@ -121,6 +122,17 @@
       <button type="button" id="btn-editor" class="btn">Edit clues</button>
       <button type="button" id="btn-print" class="btn">Print QR cards</button>
       <button type="button" id="btn-reset-hunt" class="btn danger">Reset Hunt</button>
+    </div>
+    <h3>Santa's voice</h3>
+    <div class="admin-voice">
+      <label>Language
+        <select id="admin-speech-lang"></select>
+      </label>
+      <label>Voice
+        <select id="admin-speech-voice"></select>
+      </label>
+      <button type="button" id="btn-test-voice" class="btn">Test voice</button>
+      <p class="fine-print">The phone may ignore a language if that voice is not installed.</p>
     </div>
     <h3>Simulate</h3>
     <p class="fine-print">Try a clue without a card or tag. Then drag the scene to test panning.</p>
@@ -139,6 +151,9 @@
         <button type="button" id="btn-close-editor" class="icon-close" aria-label="Close">×</button>
       </div>
       <form id="clue-form">
+        <label>Introduction
+          <textarea id="edit-intro" rows="3"></textarea>
+        </label>
         <label>Clue 1
           <textarea id="edit-1" rows="3"></textarea>
         </label>
