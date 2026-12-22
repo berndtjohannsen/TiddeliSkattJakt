@@ -32,6 +32,10 @@ The hunt uses relative paths, so it works from that project URL.
 
 Parent tools live behind the admin gear. The current version is shown there and on the start screen.
 
+## Version
+
+Edit `version.txt` when you want to change the version number. The hunt reads that file and shows it on the start screen and in Admin.
+
 ## Voice language
 
 Parents can change Santa's language and voice in Admin. The defaults live in `js/config.js`:
@@ -43,6 +47,6 @@ window.SANTA_HUNT_CONFIG = {
 };
 ```
 
-Use a BCP 47 code such as `en-US` or `sv-SE`. The hunt asks the phone for that language and prefers a matching installed voice. Some phones ignore the request or only have another language available.
+Use a BCP 47 code such as `en-US` or `sv-SE`. Admin lists only languages that the phone actually has a voice for. English stays available because of the recorded Santa clips.
 
 `recorded` keeps the English Santa clips, which are more reliable on some Android phones. Other languages, and any specifically chosen phone voice, use text-to-speech.

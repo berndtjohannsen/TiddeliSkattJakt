@@ -1,12 +1,8 @@
 (function () {
   "use strict";
 
-  const APP_VERSION = "1.6.0";
   const CONFIG = readConfig();
-  const COMMON_LANGS = [
-    "en-US", "en-GB", "sv-SE", "nb-NO", "da-DK", "fi-FI",
-    "de-DE", "fr-FR", "es-ES", "it-IT", "nl-NL", "pl-PL", "pt-PT", "pt-BR"
-  ];
+  let APP_VERSION = "";
   const STORAGE_KEY = "santas-ar-hunt-v1";
   const CLUE_ORDER = ["1", "2", "3", "finale"];
   const SCAN_MS = 180;
@@ -167,9 +163,22 @@
   }
 
   function setVersionLabels() {
-    els["start-version"].textContent = "v" + APP_VERSION;
-    els["admin-version"].textContent = "Version " + APP_VERSION;
+    const label = APP_VERSION ? "v" + APP_VERSION : "";
+    els["start-version"].textContent = label;
+    els["admin-version"].textContent = APP_VERSION ? "Version " + APP_VERSION : "";
     document.documentElement.lang = state.speechLang;
+  }
+
+  async function loadVersion() {
+    try {
+      const response = await fetch("version.txt", { cache: "no-store" });
+      if (!response.ok) throw new Error("version.txt missing");
+      const text = (await response.text()).trim();
+      if (text) APP_VERSION = text;
+    } catch (err) {
+      console.warn("Could not load version.txt", err);
+    }
+    setVersionLabels();
   }
 
   function languageLabel(code) {
@@ -207,18 +216,59 @@
     select.value = hasSelected ? selected : (options[0] ? options[0].value : "");
   }
 
-  function fillSpeechControls() {
-    const voices = listVoices();
+  function recordedEnglishLang() {
+    return langBase(CONFIG.lang) === "en" ? CONFIG.lang : "en-US";
+  }
+
+  function availableLangs(voices) {
     const langs = [];
-    COMMON_LANGS.concat(voices.map((voice) => voice.lang), [state.speechLang, CONFIG.lang]).forEach((code) => {
-      const clean = String(code || "").trim();
+    (voices || []).forEach((voice) => {
+      const clean = String(voice && voice.lang || "").trim();
       if (!clean) return;
       if (!langs.some((item) => normalizeLang(item) === normalizeLang(clean))) langs.push(clean);
     });
+    if (!langs.some((item) => langBase(item) === "en")) langs.push(recordedEnglishLang());
     langs.sort((a, b) => languageLabel(a).localeCompare(languageLabel(b)));
+    return langs;
+  }
+
+  function ensureAvailableSpeechLang(voices) {
+    if (!voices.length) return;
+    const langs = availableLangs(voices);
+    const exact = langs.find((code) => normalizeLang(code) === normalizeLang(state.speechLang));
+    if (exact) {
+      state.speechLang = exact;
+      return;
+    }
+    const sameBase = langs.find((code) => langBase(code) === langBase(state.speechLang));
+    if (sameBase) {
+      state.speechLang = sameBase;
+      return;
+    }
+    const fallback = langs.find((code) => normalizeLang(code) === normalizeLang(CONFIG.lang))
+      || langs.find((code) => langBase(code) === "en")
+      || langs[0]
+      || CONFIG.lang;
+    state.speechLang = fallback;
+    if (langBase(state.speechLang) === "en") {
+      if (state.speechVoice !== "recorded") state.speechVoice = "recorded";
+    } else if (state.speechVoice === "recorded") {
+      state.speechVoice = "";
+    }
+    saveState();
+  }
+
+  function fillSpeechControls() {
+    const voices = listVoices();
+    ensureAvailableSpeechLang(voices);
+    const langs = voices.length ? availableLangs(voices) : [state.speechLang || CONFIG.lang];
+    const langOptions = langs.map((code) => ({ value: code, label: languageLabel(code) }));
+    if (!voices.length) {
+      langOptions.push({ value: "__loading", label: "Loading phone languages…", disabled: true });
+    }
     fillSelect(
       els["admin-speech-lang"],
-      langs.map((code) => ({ value: code, label: languageLabel(code) })),
+      langOptions,
       state.speechLang
     );
 
@@ -1208,6 +1258,7 @@
     loadState();
     bindEvents();
     setVersionLabels();
+    loadVersion();
     fillSpeechControls();
     preloadVoiceClips();
     updateProgress();

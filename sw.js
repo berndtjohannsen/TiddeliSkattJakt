@@ -1,4 +1,4 @@
-const CACHE = "santas-ar-hunt-v10";
+const CACHE = "santas-ar-hunt-v11";
 const ASSETS = [
   "./",
   "./index.html",
@@ -8,6 +8,7 @@ const ASSETS = [
   "./js/jsQR.min.js",
   "./js/qrcode.min.js",
   "./manifest.webmanifest",
+  "./version.txt",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
   "./audio/start.mp3",
