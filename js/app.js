@@ -728,33 +728,90 @@
     return /virtual|obs|manycam|snap camera/i.test(label || "");
   }
 
-  async function cameraAttempts() {
-    let devices = [];
+  function isFrontCamera(label) {
+    return /front|user|face|selfie/i.test(label || "");
+  }
+
+  function isRearCamera(label) {
+    return /back|rear|environment|world/i.test(label || "");
+  }
+
+  function isMobileCamera() {
+    return isAndroid() || /iPhone|iPad|iPod/i.test(navigator.userAgent || "");
+  }
+
+  async function listVideoDevices() {
     try {
-      devices = (await navigator.mediaDevices.enumerateDevices()).filter((device) => device.kind === "videoinput");
+      return (await navigator.mediaDevices.enumerateDevices()).filter((device) => device.kind === "videoinput" && device.deviceId);
     } catch (err) {
-      devices = [];
+      return [];
     }
-    const real = devices.filter((device) => device.deviceId && !isVirtualCamera(device.label));
-    const virtual = devices.filter((device) => device.deviceId && isVirtualCamera(device.label));
+  }
+
+  async function cameraAttempts() {
+    const devices = await listVideoDevices();
     const attempts = [];
-    if (isAndroid()) {
+    if (isMobileCamera()) {
       attempts.push({
         label: "rear camera",
-        constraints: { video: { facingMode: { ideal: "environment" } }, audio: false }
+        requireRear: true,
+        constraints: { video: { facingMode: { exact: "environment" } }, audio: false }
       });
+      attempts.push({
+        label: "rear camera",
+        requireRear: true,
+        constraints: { video: { facingMode: "environment" }, audio: false }
+      });
+      const rear = devices.filter((device) => isRearCamera(device.label) && !isVirtualCamera(device.label));
+      const unknown = devices.filter((device) => !isRearCamera(device.label) && !isFrontCamera(device.label) && !isVirtualCamera(device.label));
+      rear.concat(unknown).forEach((device) => {
+        attempts.push({
+          label: device.label || "camera",
+          requireRear: true,
+          constraints: { video: { deviceId: { exact: device.deviceId } }, audio: false }
+        });
+      });
+      devices.filter((device) => isFrontCamera(device.label)).forEach((device) => {
+        attempts.push({
+          label: device.label || "front camera",
+          requireRear: false,
+          constraints: { video: { deviceId: { exact: device.deviceId } }, audio: false }
+        });
+      });
+      attempts.push({
+        label: "any camera",
+        requireRear: false,
+        constraints: { video: true, audio: false }
+      });
+      return attempts;
     }
+    const real = devices.filter((device) => !isVirtualCamera(device.label));
+    const virtual = devices.filter((device) => isVirtualCamera(device.label));
     real.concat(virtual).forEach((device) => {
       attempts.push({
         label: device.label || "camera",
+        requireRear: false,
         constraints: { video: { deviceId: { exact: device.deviceId } }, audio: false }
       });
     });
     attempts.push({
       label: "default camera",
+      requireRear: false,
       constraints: { video: true, audio: false }
     });
     return attempts;
+  }
+
+  async function attachCameraStream(stream) {
+    const video = els.camera;
+    video.setAttribute("playsinline", "");
+    video.setAttribute("muted", "");
+    video.setAttribute("autoplay", "");
+    video.playsInline = true;
+    video.muted = true;
+    video.autoplay = true;
+    video.srcObject = stream;
+    await video.play();
   }
 
   async function startCamera() {
@@ -766,19 +823,18 @@
     for (const attempt of attempts) {
       try {
         state.stream = await navigator.mediaDevices.getUserMedia(attempt.constraints);
-        const video = els.camera;
-        video.setAttribute("playsinline", "");
-        video.setAttribute("muted", "");
-        video.setAttribute("autoplay", "");
-        video.playsInline = true;
-        video.muted = true;
-        video.autoplay = true;
-        video.srcObject = state.stream;
-        await video.play();
+        await attachCameraStream(state.stream);
         const track = state.stream.getVideoTracks()[0];
         const settings = track && track.getSettings ? track.getSettings() : {};
+        const facing = settings.facingMode || "";
+        const label = (track && track.label) || attempt.label;
+        if (attempt.requireRear && (facing === "user" || isFrontCamera(label))) {
+          failures.push(label + ": front camera");
+          stopCamera();
+          continue;
+        }
         const size = settings.width && settings.height ? " " + settings.width + "x" + settings.height : "";
-        logEvent("Camera started: " + ((track && track.label) || attempt.label) + size + ".", "ok");
+        logEvent("Camera started: " + label + (facing ? " (" + facing + ")" : "") + size + ".", "ok");
         if (state.stream.getAudioTracks().length) {
           logEvent("Camera opened a microphone track. That can mute phone speech.", "error");
         }
@@ -786,6 +842,7 @@
       } catch (err) {
         lastError = err;
         failures.push(attempt.label + ": " + (err && err.name ? err.name : "Error"));
+        stopCamera();
       }
     }
     const name = lastError && lastError.name ? lastError.name : "Error";
