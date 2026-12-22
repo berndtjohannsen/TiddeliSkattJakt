@@ -155,6 +155,20 @@ html, body {
 }
 .speech-status.ok { color: #bbf7d0; }
 .speech-status.error { color: #fecaca; }
+.admin-log {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  list-style: none;
+  max-height: 180px;
+  overflow: auto;
+  border-radius: 12px;
+  background: rgba(0,0,0,0.28);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.admin-log .error { color: #fecaca; }
+.admin-log .ok { color: #bbf7d0; }
 
 .banner {
   position: fixed;

@@ -42,6 +42,10 @@
     qrEngine: "jsQR",
     nfcReady: false,
     scanning: false,
+    scanLogged: false,
+    videoWaitLogged: false,
+    lastUnknownQr: "",
+    scanStartedAt: 0,
     scanTimer: 0,
     lightTimer: 0,
     lastQrAt: 0,
@@ -68,6 +72,8 @@
   let speechWatch = 0;
   let audioCtx = null;
   let voicePlayer = null;
+  let cameraHeldForSpeech = false;
+  let cameraResumeTimer = 0;
 
   const els = {};
 
@@ -80,7 +86,7 @@
       "camera", "scan-canvas", "scan-work-canvas", "light-canvas", "kid-progress", "qr-status", "nfc-status",
       "progress-pill", "btn-admin", "admin-panel", "btn-close-admin", "btn-editor", "btn-print",
       "scan-hint", "scan-reticle", "start-version", "admin-version",
-      "admin-speech-lang", "admin-speech-voice", "btn-test-voice", "admin-speech-status",
+      "admin-speech-lang", "admin-speech-voice", "btn-test-voice", "admin-speech-status", "admin-log",
       "camera-banner", "camera-error-text", "btn-retry-camera", "btn-dismiss-banner",
       "start-screen", "btn-start", "ar-layer", "santa-anchor", "santa-glow", "speech-text",
       "speech-bubble", "speech-hint", "santa-voice",
@@ -215,6 +221,20 @@
     if (!els["admin-speech-status"]) return;
     els["admin-speech-status"].textContent = message;
     els["admin-speech-status"].className = "speech-status" + (kind ? " " + kind : "");
+  }
+
+  function logEvent(message, kind) {
+    if (!els["admin-log"]) return;
+    if (els["admin-log"].children.length === 1 && els["admin-log"].children[0].textContent === "Waiting for events…") {
+      els["admin-log"].innerHTML = "";
+    }
+    const item = document.createElement("li");
+    item.textContent = new Date().toLocaleTimeString() + "  " + message;
+    if (kind) item.className = kind;
+    els["admin-log"].insertBefore(item, els["admin-log"].firstChild);
+    while (els["admin-log"].children.length > 40) {
+      els["admin-log"].removeChild(els["admin-log"].lastChild);
+    }
   }
 
   function refreshSpeechStatus() {
@@ -423,10 +443,18 @@
     voicePlayer.addEventListener("playing", () => {
       state.speechUnlocked = true;
       if (els["speech-hint"]) els["speech-hint"].hidden = true;
+      setSpeechStatus("Recorded clip playing.", "ok");
+      logEvent("Recorded clip playing.", "ok");
+    });
+    voicePlayer.addEventListener("ended", () => {
+      logEvent("Recorded clip finished.");
+      releaseCameraAfterSpeech();
     });
     voicePlayer.addEventListener("error", () => {
       if (els["speech-hint"]) els["speech-hint"].hidden = false;
-      setSpeechStatus("The recorded Santa clip could not play. Check media volume and reload the page.", "error");
+      setSpeechStatus("Recorded clip failed to play. Check media volume and reload the page.", "error");
+      logEvent("Recorded clip failed to play. Check media volume and reload the page.", "error");
+      releaseCameraAfterSpeech();
     });
     return voicePlayer;
   }
@@ -479,8 +507,36 @@
     }
   }
 
+  function holdCameraForSpeech() {
+    if (!isAndroid() || cameraHeldForSpeech) return;
+    cameraHeldForSpeech = true;
+    if (state.stream || state.scanning) {
+      state.scanning = false;
+      window.clearTimeout(state.scanTimer);
+      stopCamera();
+      logEvent("Camera paused so phone speech can play.");
+    }
+    window.clearTimeout(cameraResumeTimer);
+    cameraResumeTimer = window.setTimeout(() => {
+      logEvent("Speech wait timed out. Starting the camera again.", "error");
+      releaseCameraAfterSpeech();
+    }, 12000);
+  }
+
+  async function releaseCameraAfterSpeech() {
+    window.clearTimeout(cameraResumeTimer);
+    if (!cameraHeldForSpeech) return;
+    cameraHeldForSpeech = false;
+    if (!state.started) return;
+    const ok = await startCamera();
+    if (ok) {
+      beginScanning();
+    }
+  }
+
   function playClip(src) {
     if (!src) return false;
+    holdCameraForSpeech();
     stopVoice();
     const player = getVoicePlayer();
     const absolute = new URL(src, window.location.href).href;
@@ -495,9 +551,11 @@
     }
     const playPromise = player.play();
     if (playPromise && typeof playPromise.then === "function") {
-      playPromise.catch(() => {
+      playPromise.catch((err) => {
         if (els["speech-hint"]) els["speech-hint"].hidden = false;
-        setSpeechStatus("Santa's recorded clip was blocked. Tap Start or Test voice again, and turn media volume up.", "error");
+        setSpeechStatus("Recorded clip was blocked: " + (err && err.message ? err.message : "play failed") + ". Tap again and turn media volume up.", "error");
+        logEvent("Recorded clip was blocked: " + (err && err.message ? err.message : "play failed") + ". Tap again and turn media volume up.", "error");
+        releaseCameraAfterSpeech();
       });
     }
     return true;
@@ -506,9 +564,10 @@
   function speakNow(text, options) {
     if (!text) return;
     if (!("speechSynthesis" in window)) {
-      setSpeechStatus("This browser has no text-to-speech.", "error");
+      logEvent("This browser has no text-to-speech.", "error");
       return;
     }
+    holdCameraForSpeech();
     const allowVoice = !options || options.allowVoice !== false;
     const synth = window.speechSynthesis;
     try {
@@ -529,28 +588,44 @@
       window.clearTimeout(speechWatch);
       state.speechUnlocked = true;
       if (els["speech-hint"]) els["speech-hint"].hidden = true;
-      setSpeechStatus("Speaking with " + (voice ? voice.name : utter.lang) + ".", "ok");
+      setSpeechStatus("Phone speech started with " + (voice ? voice.name : utter.lang) + ".", "ok");
+      logEvent("Phone speech started with " + (voice ? voice.name : utter.lang) + ".", "ok");
+    };
+    utter.onend = () => {
+      window.clearTimeout(speechWatch);
+      setSpeechStatus("Phone speech finished.", "ok");
+      logEvent("Phone speech finished.");
+      releaseCameraAfterSpeech();
     };
     utter.onerror = (event) => {
       const code = event && event.error ? event.error : "unknown";
-      if (code === "interrupted" || code === "canceled") return;
+      if (code === "interrupted" || code === "canceled") {
+        logEvent("Phone speech was canceled.");
+        return;
+      }
       window.clearTimeout(speechWatch);
       if (els["speech-hint"]) els["speech-hint"].hidden = false;
       setSpeechStatus("Phone speech failed: " + code + ". Check Text-to-speech settings and media volume.", "error");
+      logEvent("Phone speech failed: " + code + ". Check Text-to-speech settings and media volume.", "error");
+      releaseCameraAfterSpeech();
     };
     currentUtterance = utter;
     window.clearTimeout(speechWatch);
+    logEvent("Trying phone speech" + (voice ? " with " + voice.name : " with language " + utter.lang) + ".");
     synth.speak(utter);
     speechWatch = window.setTimeout(() => {
-      if (started || synth.speaking) return;
+      if (started) return;
+      setSpeechStatus("Phone speech did not start. speaking=" + synth.speaking + ", pending=" + synth.pending + ", paused=" + synth.paused + ".", "error");
+      logEvent("Phone speech did not start. speaking=" + synth.speaking + ", pending=" + synth.pending + ", paused=" + synth.paused + ".", "error");
       if (allowVoice && voice) {
-        setSpeechStatus("Phone speech did not start. Trying again with the language only.", "");
+        logEvent("Trying again with the language only.");
         speakNow(text, { allowVoice: false });
         return;
       }
       if (els["speech-hint"]) els["speech-hint"].hidden = false;
-      setSpeechStatus("Phone speech did not start. On the Pixel, open Settings, search Text-to-speech, and turn media volume up.", "error");
-    }, 1200);
+      logEvent("Phone speech did not start. On the Pixel, open Settings, search Text-to-speech, and turn media volume up.", "error");
+      releaseCameraAfterSpeech();
+    }, isAndroid() ? 2500 : 1200);
   }
 
   function speak(text) {
@@ -561,8 +636,11 @@
       playClip(clip);
       return;
     }
+    if (usesRecordedEnglish()) {
+      logEvent("No recorded clip for this text; using phone speech.");
+    }
     if (!("speechSynthesis" in window)) {
-      setSpeechStatus("This browser has no text-to-speech.", "error");
+      logEvent("This browser has no text-to-speech.", "error");
       return;
     }
     window.clearTimeout(speakTimer);
@@ -638,6 +716,11 @@
         video.autoplay = true;
         video.srcObject = state.stream;
         await video.play();
+        const tracks = state.stream.getTracks().map((track) => track.kind + (track.label ? ":" + track.label : "")).join(", ");
+        logEvent("Camera started (" + tracks + ").", "ok");
+        if (state.stream.getAudioTracks().length) {
+          logEvent("Camera opened a microphone track. That can mute phone speech.", "error");
+        }
         return true;
       } catch (err) {
         lastError = err;
@@ -646,6 +729,8 @@
     const name = lastError && lastError.name ? lastError.name : "Error";
     const message = lastError && lastError.message ? lastError.message : "Camera access failed";
     showBanner(name + " - " + message);
+    logEvent("Camera failed: " + name + " - " + message, "error");
+    setQrStatus("Camera failed");
     return false;
   }
 
@@ -682,6 +767,7 @@
       state.qrEngine = "jsQR";
       setQrStatus(jsReady ? "jsQR" : "Unavailable");
     }
+    logEvent("QR engine: " + state.qrEngine + (jsReady || state.detector ? "" : " (jsQR library missing)"));
   }
 
   function videoReady() {
@@ -833,7 +919,12 @@
     if (!frame) return null;
     if (state.detector) {
       try {
-        const codes = await state.detector.detect(frame.canvas);
+        const codes = await Promise.race([
+          state.detector.detect(frame.canvas),
+          new Promise((_, reject) => {
+            window.setTimeout(() => reject(new Error("BarcodeDetector timed out")), 700);
+          })
+        ]);
         if (codes && codes.length) {
           const code = codes[0];
           return { text: code.rawValue || "", box: boxFromNative(code) };
@@ -842,6 +933,7 @@
         state.detector = null;
         state.qrEngine = "jsQR";
         setQrStatus(typeof jsQR === "function" ? "jsQR" : "Unavailable");
+        logEvent("Native QR reader failed; using jsQR. " + (err && err.message ? err.message : ""), "error");
       }
     }
     const result = detectWithJsQr(frame);
@@ -849,8 +941,25 @@
     return { text: result.data || "", box: boxFromJsQr(result) };
   }
 
+  function beginScanning() {
+    state.scanning = true;
+    state.scanLogged = false;
+    state.videoWaitLogged = false;
+    state.scanStartedAt = Date.now();
+    scanLoop();
+    startLightLoop();
+  }
+
   async function scanLoop() {
     if (!state.scanning) return;
+    if (!state.scanLogged) {
+      state.scanLogged = true;
+      logEvent("QR scanning started with " + state.qrEngine + ".");
+    }
+    if (!videoReady() && !state.videoWaitLogged && Date.now() - state.scanStartedAt > 2500) {
+      state.videoWaitLogged = true;
+      logEvent("Camera picture is not ready yet. QR scan is waiting for video frames.", "error");
+    }
     try {
       const hit = await detectQr();
       if (hit) {
@@ -860,15 +969,21 @@
           if (!(clueId === state.lastQrId && now - state.lastQrAt < QR_DEBOUNCE_MS)) {
             state.lastQrAt = now;
             state.lastQrId = clueId;
+            logEvent("QR read clue " + clueId + ".", "ok");
             handleClue(clueId, hit.box, "qr");
           }
         } else if (hit.text) {
           els["scan-hint"].hidden = false;
           els["scan-hint"].textContent = "QR read, but it is not a hunt clue.";
+          if (hit.text !== state.lastUnknownQr) {
+            state.lastUnknownQr = hit.text;
+            logEvent("QR read, but it is not a hunt clue: " + hit.text, "error");
+          }
         }
       }
     } catch (err) {
       console.warn("Scan loop error", err);
+      logEvent("QR scan error: " + (err && err.message ? err.message : "unknown"), "error");
     }
     state.scanTimer = window.setTimeout(scanLoop, SCAN_MS);
   }
@@ -1217,11 +1332,13 @@
     await requestWakeLock();
     const launchClue = parseClueId(window.location.href);
     if (launchClue) handleClue(launchClue, defaultAnchor(), "url");
-    const cameraOk = await startCamera();
-    if (cameraOk) {
-      state.scanning = true;
-      scanLoop();
-      startLightLoop();
+    if (isAndroid() && cameraHeldForSpeech) {
+      logEvent("Camera will start after the introduction finishes.");
+    } else {
+      const cameraOk = await startCamera();
+      if (cameraOk) {
+        beginScanning();
+      }
     }
     await startNfc();
   }
@@ -1247,11 +1364,10 @@
       });
     }
     els["btn-retry-camera"].addEventListener("click", async () => {
+      logEvent("Camera retry requested.");
       const ok = await startCamera();
       if (ok && !state.scanning) {
-        state.scanning = true;
-        scanLoop();
-        startLightLoop();
+        beginScanning();
       }
     });
     els["btn-dismiss-banner"].addEventListener("click", hideBanner);
