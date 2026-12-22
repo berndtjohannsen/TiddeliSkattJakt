@@ -65,6 +65,7 @@
 
   let currentUtterance = null;
   let speakTimer = 0;
+  let speechWatch = 0;
   let audioCtx = null;
   let voicePlayer = null;
 
@@ -79,7 +80,7 @@
       "camera", "scan-canvas", "scan-work-canvas", "light-canvas", "kid-progress", "qr-status", "nfc-status",
       "progress-pill", "btn-admin", "admin-panel", "btn-close-admin", "btn-editor", "btn-print",
       "scan-hint", "scan-reticle", "start-version", "admin-version",
-      "admin-speech-lang", "admin-speech-voice", "btn-test-voice",
+      "admin-speech-lang", "admin-speech-voice", "btn-test-voice", "admin-speech-status",
       "camera-banner", "camera-error-text", "btn-retry-camera", "btn-dismiss-banner",
       "start-screen", "btn-start", "ar-layer", "santa-anchor", "santa-glow", "speech-text",
       "speech-bubble", "speech-hint", "santa-voice",
@@ -202,6 +203,33 @@
     return window.speechSynthesis.getVoices() || [];
   }
 
+  function isAndroid() {
+    return /Android/i.test(navigator.userAgent || "");
+  }
+
+  function speechLangCode(code) {
+    return String(code || state.speechLang || "en-US").trim().replace(/_/g, "-");
+  }
+
+  function setSpeechStatus(message, kind) {
+    if (!els["admin-speech-status"]) return;
+    els["admin-speech-status"].textContent = message;
+    els["admin-speech-status"].className = "speech-status" + (kind ? " " + kind : "");
+  }
+
+  function refreshSpeechStatus() {
+    if (!("speechSynthesis" in window)) {
+      setSpeechStatus("This browser has no text-to-speech.", "error");
+      return;
+    }
+    const voices = listVoices();
+    if (!voices.length) {
+      setSpeechStatus("Phone voices are not loaded yet. Open Admin again in a moment, then tap Test voice.", "");
+      return;
+    }
+    setSpeechStatus("Phone speech ready. " + voices.length + " voice" + (voices.length === 1 ? "" : "s") + " found.", "ok");
+  }
+
   function fillSelect(select, options, selected) {
     if (!select) return;
     select.innerHTML = "";
@@ -321,14 +349,17 @@
   function testSpeechVoice() {
     unlockAudio();
     if (usesRecordedEnglish()) {
+      setSpeechStatus("Playing the recorded Santa clip.", "ok");
       playClip(VOICE_CLIPS.start);
       return;
     }
+    setSpeechStatus("Trying phone speech…", "");
     speakNow("Ho ho ho! This is Santa's voice.");
   }
 
   function openAdmin() {
     fillSpeechControls();
+    refreshSpeechStatus();
     els["admin-panel"].hidden = false;
   }
 
@@ -363,7 +394,11 @@
 
   function pickVoice() {
     if (!("speechSynthesis" in window)) return null;
-    const voices = window.speechSynthesis.getVoices() || [];
+    let voices = window.speechSynthesis.getVoices() || [];
+    if (isAndroid()) {
+      const local = voices.filter((voice) => voice.localService);
+      if (local.length) voices = local;
+    }
     if (state.speechVoice && state.speechVoice !== "recorded") {
       const chosen = voices.find((voice) => voiceKey(voice) === state.speechVoice);
       if (chosen) return chosen;
@@ -391,6 +426,7 @@
     });
     voicePlayer.addEventListener("error", () => {
       if (els["speech-hint"]) els["speech-hint"].hidden = false;
+      setSpeechStatus("The recorded Santa clip could not play. Check media volume and reload the page.", "error");
     });
     return voicePlayer;
   }
@@ -435,7 +471,8 @@
     }
     if ("speechSynthesis" in window) {
       try {
-        window.speechSynthesis.cancel();
+        const synth = window.speechSynthesis;
+        if (synth.speaking || synth.pending) synth.cancel();
       } catch (err) {
         /* cancel is best-effort on Android */
       }
@@ -460,13 +497,19 @@
     if (playPromise && typeof playPromise.then === "function") {
       playPromise.catch(() => {
         if (els["speech-hint"]) els["speech-hint"].hidden = false;
+        setSpeechStatus("Santa's recorded clip was blocked. Tap Start or Test voice again, and turn media volume up.", "error");
       });
     }
     return true;
   }
 
-  function speakNow(text) {
-    if (!("speechSynthesis" in window) || !text) return;
+  function speakNow(text, options) {
+    if (!text) return;
+    if (!("speechSynthesis" in window)) {
+      setSpeechStatus("This browser has no text-to-speech.", "error");
+      return;
+    }
+    const allowVoice = !options || options.allowVoice !== false;
     const synth = window.speechSynthesis;
     try {
       if (synth.paused) synth.resume();
@@ -477,18 +520,37 @@
     utter.rate = 0.95;
     utter.pitch = 1.05;
     utter.volume = 1;
-    utter.lang = state.speechLang;
-    const voice = pickVoice();
+    const voice = allowVoice ? pickVoice() : null;
+    utter.lang = speechLangCode((voice && voice.lang) || state.speechLang);
     if (voice) utter.voice = voice;
+    let started = false;
     utter.onstart = () => {
+      started = true;
+      window.clearTimeout(speechWatch);
       state.speechUnlocked = true;
       if (els["speech-hint"]) els["speech-hint"].hidden = true;
+      setSpeechStatus("Speaking with " + (voice ? voice.name : utter.lang) + ".", "ok");
     };
-    utter.onerror = () => {
+    utter.onerror = (event) => {
+      const code = event && event.error ? event.error : "unknown";
+      if (code === "interrupted" || code === "canceled") return;
+      window.clearTimeout(speechWatch);
       if (els["speech-hint"]) els["speech-hint"].hidden = false;
+      setSpeechStatus("Phone speech failed: " + code + ". Check Text-to-speech settings and media volume.", "error");
     };
     currentUtterance = utter;
+    window.clearTimeout(speechWatch);
     synth.speak(utter);
+    speechWatch = window.setTimeout(() => {
+      if (started || synth.speaking) return;
+      if (allowVoice && voice) {
+        setSpeechStatus("Phone speech did not start. Trying again with the language only.", "");
+        speakNow(text, { allowVoice: false });
+        return;
+      }
+      if (els["speech-hint"]) els["speech-hint"].hidden = false;
+      setSpeechStatus("Phone speech did not start. On the Pixel, open Settings, search Text-to-speech, and turn media volume up.", "error");
+    }, 1200);
   }
 
   function speak(text) {
@@ -499,12 +561,19 @@
       playClip(clip);
       return;
     }
-    if (!("speechSynthesis" in window)) return;
+    if (!("speechSynthesis" in window)) {
+      setSpeechStatus("This browser has no text-to-speech.", "error");
+      return;
+    }
     window.clearTimeout(speakTimer);
     const synth = window.speechSynthesis;
     if (synth.speaking || synth.pending) {
       synth.cancel();
-      speakTimer = window.setTimeout(() => speakNow(text), 120);
+      if (isAndroid()) {
+        speakNow(text);
+      } else {
+        speakTimer = window.setTimeout(() => speakNow(text), 120);
+      }
       return;
     }
     speakNow(text);
@@ -1174,6 +1243,7 @@
       window.speechSynthesis.addEventListener("voiceschanged", () => {
         window.speechSynthesis.getVoices();
         fillSpeechControls();
+        refreshSpeechStatus();
       });
     }
     els["btn-retry-camera"].addEventListener("click", async () => {
@@ -1260,6 +1330,7 @@
     setVersionLabels();
     loadVersion();
     fillSpeechControls();
+    refreshSpeechStatus();
     preloadVoiceClips();
     updateProgress();
     if (!("NDEFReader" in window)) setNfcStatus("Unsupported");

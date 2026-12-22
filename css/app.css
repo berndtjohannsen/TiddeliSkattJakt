@@ -147,6 +147,14 @@ html, body {
   width: 100%;
   margin-top: 4px;
 }
+.speech-status {
+  margin: 10px 0 0;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+.speech-status.ok { color: #bbf7d0; }
+.speech-status.error { color: #fecaca; }
 
 .banner {
   position: fixed;
