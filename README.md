@@ -50,3 +50,16 @@ window.SANTA_HUNT_CONFIG = {
 Use a BCP 47 code such as `en-US` or `sv-SE`. Admin lists only languages that the phone actually has a voice for. English stays available because of the recorded Santa clips.
 
 `recorded` keeps the English Santa clips, which are more reliable on some Android phones. Other languages, and any specifically chosen phone voice, use text-to-speech.
+
+## Prompts
+
+Edit `prompts.json`. That is the one place for every spoken line, whether Santa uses a recording or text-to-speech.
+
+```json
+"start": {
+  "text": "Ho ho ho! Let the hunt begin!",
+  "clip": "audio/start.mp3"
+}
+```
+
+Put the MP3 in `audio/` and point `clip` at it. Leave `clip` out, or set it to `""`, to speak that line with text-to-speech. Admin can still overwrite the spoken text in the browser; recordings stay in `prompts.json`.

@@ -1,0 +1,40 @@
+{
+  "start": {
+    "text": "Ho ho ho! Let the hunt begin!",
+    "clip": "audio/start.mp3"
+  },
+  "yay": {
+    "text": "Yay!",
+    "clip": "audio/yay.mp3"
+  },
+  "already": {
+    "text": "You already found that one! Keep hunting for the next clue.",
+    "clip": "audio/already.mp3"
+  },
+  "redirects": {
+    "lines": [
+      "Ho ho! Slow down, little elf. Let's find the next clue first!",
+      "Not yet! Santa still needs you to find the next clue.",
+      "That card can wait. Hunt for the next clue first!"
+    ],
+    "clip": "audio/redirect.mp3"
+  },
+  "clues": {
+    "1": {
+      "text": "Ho ho ho! You found the first clue. The next card is hiding near something warm and cozy, like a sofa or a favorite blanket.",
+      "clip": "audio/clue-1.mp3"
+    },
+    "2": {
+      "text": "Wonderful work! Santa's second riddle: look where the family keeps cold treats and midnight snacks.",
+      "clip": "audio/clue-2.mp3"
+    },
+    "3": {
+      "text": "Almost there, little elf! The third clue is waiting near coats, shoes, or the front door.",
+      "clip": "audio/clue-3.mp3"
+    },
+    "finale": {
+      "text": "You did it! Follow the sparkle to the Christmas tree. Your treasure is waiting nearby.",
+      "clip": "audio/finale.mp3"
+    }
+  }
+}

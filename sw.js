@@ -1,10 +1,13 @@
-const CACHE = "santas-ar-hunt-v15";
+const VERSION = new URL(self.location.href).searchParams.get("v") || "dev";
+const CACHE = "santas-ar-hunt-" + VERSION;
 const ASSETS = [
   "./",
   "./index.html",
   "./css/app.css",
   "./js/config.js",
+  "./prompts.json",
   "./js/app.js",
+  "./js/qr-decode.js",
   "./js/jsQR.min.js",
   "./js/qrcode.min.js",
   "./manifest.webmanifest",
@@ -25,11 +28,24 @@ function cacheable(response) {
   return response && response.ok && response.status === 200;
 }
 
+function fetchWithTimeout(request, ms) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("timeout")), ms);
+    fetch(request).then((response) => {
+      clearTimeout(timer);
+      resolve(response);
+    }).catch((err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+  });
+}
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE).then((cache) =>
       Promise.all(ASSETS.map((url) =>
-        fetch(url).then((response) => {
+        fetchWithTimeout(url, 4000).then((response) => {
           if (cacheable(response)) return cache.put(url, response);
           return undefined;
         }).catch(() => undefined)
@@ -49,7 +65,7 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   event.respondWith(
-    fetch(event.request)
+    fetchWithTimeout(event.request, 4000)
       .then((response) => {
         if (cacheable(response)) {
           const copy = response.clone();

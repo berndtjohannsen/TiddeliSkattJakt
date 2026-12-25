@@ -4,33 +4,16 @@
   const CONFIG = readConfig();
   let APP_VERSION = "";
   const STORAGE_KEY = "santas-ar-hunt-v1";
+  const VERSION_KEY = "santas-ar-hunt-version";
   const CLUE_ORDER = ["1", "2", "3", "finale"];
   const SCAN_MS = 180;
   const NFC_DEBOUNCE_MS = 3000;
   const QR_DEBOUNCE_MS = 2500;
   const LIGHT_MS = 1200;
-  const DEFAULT_CLUES = {
-    "1": "Ho ho ho! You found the first clue. The next card is hiding near something warm and cozy, like a sofa or a favorite blanket.",
-    "2": "Wonderful work! Santa's second riddle: look where the family keeps cold treats and midnight snacks.",
-    "3": "Almost there, little elf! The third clue is waiting near coats, shoes, or the front door.",
-    finale: "You did it! Follow the sparkle to the Christmas tree. Your treasure is waiting nearby."
-  };
-  const REDIRECT_LINES = [
-    "Ho ho! Slow down, little elf. Let's find clue {n} first!",
-    "Not yet! Santa still needs you to find clue {n}.",
-    "That card is a sneaky one. Hunt for clue {n} next!"
-  ];
-  const START_LINE = "Ho ho ho! Let the hunt begin!";
-  const VOICE_CLIPS = {
-    start: "audio/start.mp3",
-    "1": "audio/clue-1.mp3",
-    "2": "audio/clue-2.mp3",
-    "3": "audio/clue-3.mp3",
-    finale: "audio/finale.mp3",
-    yay: "audio/yay.mp3",
-    redirect: "audio/redirect.mp3",
-    already: "audio/already.mp3"
-  };
+  let DEFAULT_CLUES = CONFIG.prompts.clues;
+  let REDIRECT_LINES = CONFIG.prompts.redirects;
+  let START_LINE = CONFIG.prompts.start;
+  let VOICE_CLIPS = CONFIG.clips;
 
   const state = {
     started: false,
@@ -61,10 +44,14 @@
     brightness: 1,
     currentClue: null,
     lastSpeech: "",
+    lastPromptKey: "start",
     speechUnlocked: false,
     speechLang: CONFIG.lang,
     speechVoice: CONFIG.voice,
-    intro: START_LINE
+    intro: START_LINE,
+    yay: CONFIG.prompts.yay,
+    already: CONFIG.prompts.already,
+    redirects: REDIRECT_LINES.slice()
   };
 
   let currentUtterance = null;
@@ -85,14 +72,15 @@
     [
       "camera", "scan-canvas", "scan-work-canvas", "light-canvas", "kid-progress", "qr-status", "nfc-status",
       "progress-pill", "btn-admin", "admin-panel", "btn-close-admin", "btn-editor", "btn-print",
-      "scan-hint", "scan-reticle", "start-version", "admin-version",
+      "scan-reticle", "admin-version",
       "admin-speech-lang", "admin-speech-voice", "btn-test-voice", "admin-speech-status", "admin-log",
       "camera-banner", "camera-error-text", "btn-retry-camera", "btn-dismiss-banner",
-      "start-screen", "btn-start", "ar-layer", "santa-anchor", "santa-glow", "speech-text",
-      "speech-bubble", "speech-hint", "santa-voice",
+      "start-screen", "btn-start", "ar-layer", "santa-anchor", "santa-glow",
+      "santa-voice",
       "stars", "edge-arrow", "btn-center", "finale", "btn-play-again",
       "editor-modal", "btn-close-editor", "clue-form", "edit-intro", "edit-1",
-      "edit-2", "edit-3", "edit-finale", "btn-reset-hunt", "print-modal", "btn-close-print",
+      "edit-2", "edit-3", "edit-finale", "edit-yay", "edit-already", "edit-redirects",
+      "btn-reset-hunt", "print-modal", "btn-close-print",
       "print-cards", "btn-do-print"
     ].forEach((id) => {
       els[id] = $(id);
@@ -118,6 +106,13 @@
       }
       if (typeof saved.speechVoice === "string") state.speechVoice = saved.speechVoice;
       if (typeof saved.intro === "string" && saved.intro.trim()) state.intro = saved.intro.trim();
+      if (typeof saved.yay === "string" && saved.yay.trim()) state.yay = saved.yay.trim();
+      if (typeof saved.already === "string" && saved.already.trim()) state.already = saved.already.trim();
+      if (Array.isArray(saved.redirects)) {
+        const lines = saved.redirects.filter((line) => typeof line === "string" && line.trim()).map((line) => line.trim());
+        if (lines.length) state.redirects = lines;
+      }
+      migrateLegacyPrompts();
     } catch (err) {
       console.warn("Could not load hunt state", err);
     }
@@ -130,7 +125,10 @@
       stars: state.stars,
       speechLang: state.speechLang,
       speechVoice: state.speechVoice,
-      intro: state.intro
+      intro: state.intro,
+      yay: state.yay,
+      already: state.already,
+      redirects: state.redirects
     }));
   }
 
@@ -141,7 +139,21 @@
   function updateProgress() {
     const label = state.found.length + "/4";
     els["progress-pill"].textContent = "Clues " + label;
-    els["kid-progress"].textContent = "⭐ " + label;
+    els["kid-progress"].textContent = "★".repeat(state.found.length) + "☆".repeat(4 - state.found.length);
+  }
+
+  function readPrompt(value, fallback) {
+    if (value && typeof value === "object" && typeof value.text === "string" && value.text.trim()) {
+      return value.text.trim();
+    }
+    return typeof value === "string" && value.trim() ? value.trim() : fallback;
+  }
+
+  function readClip(value, fallback) {
+    if (value && typeof value === "object" && !Array.isArray(value)) {
+      return typeof value.clip === "string" ? value.clip.trim() : "";
+    }
+    return fallback;
   }
 
   function readConfig() {
@@ -150,7 +162,119 @@
       : {};
     const lang = typeof raw.lang === "string" && raw.lang.trim() ? raw.lang.trim() : "en-US";
     const voice = typeof raw.voice === "string" ? raw.voice : (langBaseSafe(lang) === "en" ? "recorded" : "");
-    return { lang: lang, voice: voice };
+    const prompts = normalizePrompts(raw.prompts);
+    return {
+      lang: lang,
+      voice: voice,
+      clips: clipsFromPrompts(raw.prompts),
+      prompts: prompts
+    };
+  }
+
+  function redirectLines(raw) {
+    if (Array.isArray(raw)) {
+      return raw.filter((line) => typeof line === "string" && line.trim()).map((line) => line.trim());
+    }
+    if (raw && typeof raw === "object" && Array.isArray(raw.lines)) {
+      return raw.lines.filter((line) => typeof line === "string" && line.trim()).map((line) => line.trim());
+    }
+    return [];
+  }
+
+  function clipsFromPrompts(raw) {
+    const prompts = raw && typeof raw === "object" ? raw : {};
+    const clues = prompts.clues && typeof prompts.clues === "object" ? prompts.clues : {};
+    return {
+      start: readClip(prompts.start, "audio/start.mp3"),
+      "1": readClip(clues["1"], "audio/clue-1.mp3"),
+      "2": readClip(clues["2"], "audio/clue-2.mp3"),
+      "3": readClip(clues["3"], "audio/clue-3.mp3"),
+      finale: readClip(clues.finale, "audio/finale.mp3"),
+      yay: readClip(prompts.yay, "audio/yay.mp3"),
+      already: readClip(prompts.already, "audio/already.mp3"),
+      redirect: readClip(prompts.redirects, "audio/redirect.mp3")
+    };
+  }
+
+  function normalizePrompts(raw) {
+    const prompts = raw && typeof raw === "object" ? raw : {};
+    const clues = prompts.clues && typeof prompts.clues === "object" ? prompts.clues : {};
+    const redirects = redirectLines(prompts.redirects);
+    return {
+      start: readPrompt(prompts.start, "Ho ho ho! Let the hunt begin!"),
+      yay: readPrompt(prompts.yay, "Yay!"),
+      already: readPrompt(prompts.already, "You already found that one! Keep hunting for the next clue."),
+      redirects: redirects.length ? redirects : [
+        "Ho ho! Slow down, little elf. Let's find the next clue first!",
+        "Not yet! Santa still needs you to find the next clue.",
+        "That card can wait. Hunt for the next clue first!"
+      ],
+      clues: {
+        "1": readPrompt(clues["1"], "Ho ho ho! You found the first clue. The next card is hiding near something warm and cozy, like a sofa or a favorite blanket."),
+        "2": readPrompt(clues["2"], "Wonderful work! Santa's second riddle: look where the family keeps cold treats and midnight snacks."),
+        "3": readPrompt(clues["3"], "Almost there, little elf! The third clue is waiting near coats, shoes, or the front door."),
+        finale: readPrompt(clues.finale, "You did it! Follow the sparkle to the Christmas tree. Your treasure is waiting nearby.")
+      }
+    };
+  }
+
+  function applyPromptDefaults() {
+    DEFAULT_CLUES = CONFIG.prompts.clues;
+    REDIRECT_LINES = CONFIG.prompts.redirects;
+    START_LINE = CONFIG.prompts.start;
+    state.clues = { ...DEFAULT_CLUES };
+    state.intro = START_LINE;
+    state.yay = CONFIG.prompts.yay;
+    state.already = CONFIG.prompts.already;
+    state.redirects = REDIRECT_LINES.slice();
+    VOICE_CLIPS = CONFIG.clips;
+  }
+
+  async function loadVoiceConfig() {
+    try {
+      const response = await fetch("js/config.js", { cache: "no-store" });
+      if (!response.ok) throw new Error("config.js missing");
+      const code = await response.text();
+      const loaded = new Function(code + "\nreturn window.SANTA_HUNT_CONFIG;")();
+      if (loaded && typeof loaded === "object") window.SANTA_HUNT_CONFIG = loaded;
+      const next = readConfig();
+      CONFIG.lang = next.lang;
+      CONFIG.voice = next.voice;
+    } catch (err) {
+      console.warn("Could not reload config.js", err);
+    }
+  }
+
+  async function loadPrompts() {
+    try {
+      const response = await fetch("prompts.json", { cache: "no-store" });
+      if (!response.ok) throw new Error("prompts.json missing");
+      const raw = await response.json();
+      CONFIG.prompts = normalizePrompts(raw);
+      CONFIG.clips = clipsFromPrompts(raw);
+    } catch (err) {
+      console.warn("Could not load prompts.json", err);
+    }
+    applyPromptDefaults();
+  }
+
+  function migrateLegacyPrompts() {
+    const oldAlready = "You already found that one! Next up is clue {n}.";
+    const oldRedirects = [
+      "Ho ho! Slow down, little elf. Let's find clue {n} first!",
+      "Not yet! Santa still needs you to find clue {n}.",
+      "That card is a sneaky one. Hunt for clue {n} next!"
+    ];
+    let changed = false;
+    if (state.already === oldAlready || state.already.indexOf("{n}") !== -1) {
+      state.already = CONFIG.prompts.already;
+      changed = true;
+    }
+    if (state.redirects.some((line) => oldRedirects.indexOf(line) !== -1 || line.indexOf("{n}") !== -1)) {
+      state.redirects = CONFIG.prompts.redirects.slice();
+      changed = true;
+    }
+    if (changed) saveState();
   }
 
   function langBaseSafe(code) {
@@ -172,9 +296,9 @@
   }
 
   function setVersionLabels() {
-    const label = APP_VERSION ? "v" + APP_VERSION : "";
-    els["start-version"].textContent = label;
-    els["admin-version"].textContent = APP_VERSION ? "Version " + APP_VERSION : "";
+    if (els["admin-version"]) {
+      els["admin-version"].textContent = APP_VERSION ? "Version " + APP_VERSION : "";
+    }
     document.documentElement.lang = state.speechLang;
   }
 
@@ -188,6 +312,55 @@
       console.warn("Could not load version.txt", err);
     }
     setVersionLabels();
+  }
+
+  async function clearBrowserCache() {
+    if ("caches" in window) {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((key) => caches.delete(key)));
+    }
+    if ("serviceWorker" in navigator) {
+      const registrations = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(registrations.map((registration) => registration.unregister()));
+    }
+  }
+
+  async function prepareVersionAndCache() {
+    await loadVersion();
+    if (!APP_VERSION) return false;
+    const previous = localStorage.getItem(VERSION_KEY);
+    localStorage.setItem(VERSION_KEY, APP_VERSION);
+    if (previous && previous !== APP_VERSION) {
+      await clearBrowserCache();
+      const reloadKey = "santas-ar-hunt-reloaded-" + APP_VERSION;
+      if (!sessionStorage.getItem(reloadKey)) {
+        sessionStorage.setItem(reloadKey, "1");
+        window.location.reload();
+        return true;
+      }
+    }
+    await dropStaleCaches();
+    if ("serviceWorker" in navigator) {
+      const registrations = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(registrations.map((registration) => {
+        const script = (registration.active && registration.active.scriptURL)
+          || (registration.waiting && registration.waiting.scriptURL)
+          || (registration.installing && registration.installing.scriptURL)
+          || "";
+        if (script.indexOf("v=" + encodeURIComponent(APP_VERSION)) === -1) {
+          return registration.unregister();
+        }
+        return Promise.resolve();
+      }));
+    }
+    return false;
+  }
+
+  async function dropStaleCaches() {
+    if (!("caches" in window) || !APP_VERSION) return;
+    const keep = "santas-ar-hunt-" + APP_VERSION;
+    const keys = await caches.keys();
+    await Promise.all(keys.filter((key) => key !== keep).map((key) => caches.delete(key)));
   }
 
   function languageLabel(code) {
@@ -383,13 +556,7 @@
 
   function testSpeechVoice() {
     unlockAudio();
-    if (usesRecordedEnglish()) {
-      setSpeechStatus("Playing the recorded Santa clip.", "ok");
-      playClip(VOICE_CLIPS.start);
-      return;
-    }
-    setSpeechStatus("Trying phone speech…", "");
-    speakNow("Ho ho ho! This is Santa's voice.");
+    speak(state.intro || START_LINE, "start");
   }
 
   function openAdmin() {
@@ -457,16 +624,17 @@
     voicePlayer.volume = 1;
     voicePlayer.addEventListener("playing", () => {
       state.speechUnlocked = true;
-      if (els["speech-hint"]) els["speech-hint"].hidden = true;
+      if (els["santa-anchor"]) els["santa-anchor"].classList.add("speaking");
       setSpeechStatus("Recorded clip playing.", "ok");
       logEvent("Recorded clip playing.", "ok");
     });
     voicePlayer.addEventListener("ended", () => {
+      if (els["santa-anchor"]) els["santa-anchor"].classList.remove("speaking");
       logEvent("Recorded clip finished.");
       releaseCameraAfterSpeech();
     });
     voicePlayer.addEventListener("error", () => {
-      if (els["speech-hint"]) els["speech-hint"].hidden = false;
+      if (els["santa-anchor"]) els["santa-anchor"].classList.remove("speaking");
       setSpeechStatus("Recorded clip failed to play. Check media volume and reload the page.", "error");
       logEvent("Recorded clip failed to play. Check media volume and reload the page.", "error");
       releaseCameraAfterSpeech();
@@ -477,26 +645,42 @@
   function preloadVoiceClips() {
     if (!usesRecordedEnglish()) return;
     Object.keys(VOICE_CLIPS).forEach((key) => {
+      if (!VOICE_CLIPS[key]) return;
       const clip = new Audio();
       clip.preload = "auto";
       clip.src = VOICE_CLIPS[key];
     });
   }
 
+  function defaultTextForKey(key) {
+    if (key === "start") return START_LINE;
+    if (key === "yay") return CONFIG.prompts.yay;
+    if (key === "already") return CONFIG.prompts.already;
+    if (key === "redirect") return "";
+    if (DEFAULT_CLUES[key]) return DEFAULT_CLUES[key];
+    return "";
+  }
+
+  function clipForPrompt(key, text) {
+    if (!usesRecordedEnglish() || !key || !VOICE_CLIPS[key]) return "";
+    if (key === "redirect") {
+      return REDIRECT_LINES.indexOf(text) !== -1 || CONFIG.prompts.redirects.indexOf(text) !== -1
+        ? VOICE_CLIPS.redirect
+        : "";
+    }
+    return text === defaultTextForKey(key) ? VOICE_CLIPS[key] : "";
+  }
+
   function knownClip(text) {
     if (!text) return "";
     if (text === START_LINE) return VOICE_CLIPS.start;
-    if (text === "Yay!") return VOICE_CLIPS.yay;
+    if (text === CONFIG.prompts.yay) return VOICE_CLIPS.yay;
     if (text === DEFAULT_CLUES["1"]) return VOICE_CLIPS["1"];
     if (text === DEFAULT_CLUES["2"]) return VOICE_CLIPS["2"];
     if (text === DEFAULT_CLUES["3"]) return VOICE_CLIPS["3"];
     if (text === DEFAULT_CLUES.finale) return VOICE_CLIPS.finale;
-    if (text.indexOf("You already found that one!") === 0) return VOICE_CLIPS.already;
-    if (
-      text.indexOf("Ho ho! Slow down") === 0 ||
-      text.indexOf("Not yet!") === 0 ||
-      text.indexOf("That card is a sneaky") === 0
-    ) {
+    if (text === CONFIG.prompts.already) return VOICE_CLIPS.already;
+    if (CONFIG.prompts.redirects.indexOf(text) !== -1 || REDIRECT_LINES.indexOf(text) !== -1) {
       return VOICE_CLIPS.redirect;
     }
     return "";
@@ -510,9 +694,9 @@
     return true;
   }
 
-  function clipForText(text) {
+  function clipForText(text, key) {
     if (!text || !usesRecordedEnglish()) return "";
-    return knownClip(text);
+    return clipForPrompt(key, text) || knownClip(text);
   }
 
   function stopVoice() {
@@ -580,7 +764,7 @@
     const playPromise = player.play();
     if (playPromise && typeof playPromise.then === "function") {
       playPromise.catch((err) => {
-        if (els["speech-hint"]) els["speech-hint"].hidden = false;
+        if (els["santa-anchor"]) els["santa-anchor"].classList.remove("speaking");
         setSpeechStatus("Recorded clip was blocked: " + (err && err.message ? err.message : "play failed") + ". Tap again and turn media volume up.", "error");
         logEvent("Recorded clip was blocked: " + (err && err.message ? err.message : "play failed") + ". Tap again and turn media volume up.", "error");
         releaseCameraAfterSpeech();
@@ -615,12 +799,13 @@
       started = true;
       window.clearTimeout(speechWatch);
       state.speechUnlocked = true;
-      if (els["speech-hint"]) els["speech-hint"].hidden = true;
+      if (els["santa-anchor"]) els["santa-anchor"].classList.add("speaking");
       setSpeechStatus("Phone speech started with " + (voice ? voice.name : utter.lang) + ".", "ok");
       logEvent("Phone speech started with " + (voice ? voice.name : utter.lang) + ".", "ok");
     };
     utter.onend = () => {
       window.clearTimeout(speechWatch);
+      if (els["santa-anchor"]) els["santa-anchor"].classList.remove("speaking");
       setSpeechStatus("Phone speech finished.", "ok");
       logEvent("Phone speech finished.");
       releaseCameraAfterSpeech();
@@ -632,7 +817,7 @@
         return;
       }
       window.clearTimeout(speechWatch);
-      if (els["speech-hint"]) els["speech-hint"].hidden = false;
+      if (els["santa-anchor"]) els["santa-anchor"].classList.remove("speaking");
       setSpeechStatus("Phone speech failed: " + code + ". Check Text-to-speech settings and media volume.", "error");
       logEvent("Phone speech failed: " + code + ". Check Text-to-speech settings and media volume.", "error");
       if (playRecordedFallback(text)) return;
@@ -651,17 +836,18 @@
         speakNow(text, { allowVoice: false });
         return;
       }
-      if (els["speech-hint"]) els["speech-hint"].hidden = false;
+      if (els["santa-anchor"]) els["santa-anchor"].classList.remove("speaking");
       logEvent("Phone speech did not start. On the Pixel, open Settings, search Text-to-speech, and turn media volume up.", "error");
       if (playRecordedFallback(text)) return;
       releaseCameraAfterSpeech();
     }, isAndroid() ? 2500 : 1200);
   }
 
-  function speak(text) {
+  function speak(text, key) {
     if (!text) return;
     state.lastSpeech = text;
-    const clip = clipForText(text);
+    state.lastPromptKey = key || "";
+    const clip = clipForText(text, key);
     if (clip) {
       playClip(clip);
       return;
@@ -706,12 +892,12 @@
   function unlockSpeech() {
     unlockAudio();
     getVoicePlayer();
-    speak(state.intro);
+    speak(state.intro, "start");
   }
 
   function replaySpeech() {
     unlockAudio();
-    speak(state.lastSpeech || els["speech-text"].textContent);
+    speak(state.lastSpeech || state.intro, state.lastPromptKey || "start");
   }
 
   async function requestWakeLock() {
@@ -803,15 +989,47 @@
       attempts.push({
         label: device.label || "camera",
         requireRear: false,
+        constraints: {
+          video: {
+            deviceId: { exact: device.deviceId },
+            width: { ideal: 1280 },
+            height: { ideal: 720 }
+          },
+          audio: false
+        }
+      });
+      attempts.push({
+        label: device.label || "camera",
+        requireRear: false,
         constraints: { video: { deviceId: { exact: device.deviceId } }, audio: false }
       });
     });
     attempts.push({
       label: "default camera",
       requireRear: false,
-      constraints: { video: true, audio: false }
+      constraints: {
+        video: { width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false
+      }
     });
     return attempts;
+  }
+
+  async function raiseCameraResolution(track) {
+    if (!track || typeof track.applyConstraints !== "function") return;
+    const tries = [
+      { width: { ideal: 1920 }, height: { ideal: 1080 } },
+      { width: { ideal: 1280 }, height: { ideal: 720 } }
+    ];
+    for (const video of tries) {
+      try {
+        await track.applyConstraints(video);
+        const settings = track.getSettings ? track.getSettings() : {};
+        if ((settings.width || 0) >= 1280) return;
+      } catch (err) {
+        /* keep the resolution the camera already opened */
+      }
+    }
   }
 
   async function attachCameraStream(stream) {
@@ -846,8 +1064,13 @@
           failures.push(label + ": front camera");
           stopCamera();
         } else {
-          const size = settings.width && settings.height ? " " + settings.width + "x" + settings.height : "";
+          if (!isMobileCamera()) await raiseCameraResolution(track);
+          const latest = track && track.getSettings ? track.getSettings() : settings;
+          const size = latest.width && latest.height ? " " + latest.width + "x" + latest.height : "";
           logEvent("Camera started: " + label + (facing ? " (" + facing + ")" : "") + size + ".", "ok");
+          if ((latest.width || 0) > 0 && (latest.width || 0) < 960) {
+            logEvent("Camera resolution is low. Hold the QR close so it fills the gold frame.", "error");
+          }
           if (state.stream.getAudioTracks().length) {
             logEvent("Camera opened a microphone track. That can mute phone speech.", "error");
           }
@@ -883,7 +1106,44 @@
     els.camera.srcObject = null;
   }
 
+  function loadScript(src) {
+    return new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = src;
+      script.async = true;
+      script.onload = () => resolve();
+      script.onerror = () => reject(new Error("script failed"));
+      document.head.appendChild(script);
+    });
+  }
+
+  async function ensureJsQr() {
+    if (typeof jsQR === "function") return true;
+    const sources = [
+      "js/qr-decode.js",
+      "js/jsQR.min.js?retry=" + Date.now()
+    ];
+    for (const src of sources) {
+      try {
+        await Promise.race([
+          loadScript(src),
+          new Promise((_, reject) => {
+            window.setTimeout(() => reject(new Error("timeout")), 2500);
+          })
+        ]);
+        if (typeof jsQR === "function") {
+          logEvent("QR library loaded from " + src + ".", "ok");
+          return true;
+        }
+      } catch (err) {
+        logEvent("QR library did not load from " + src + ".", "error");
+      }
+    }
+    return typeof jsQR === "function";
+  }
+
   async function setupDetector() {
+    await ensureJsQr();
     state.detector = null;
     if ("BarcodeDetector" in window) {
       try {
@@ -1026,37 +1286,69 @@
     };
   }
 
-  function scanRegionWithJsQr(frame, sx, sy, sw, sh, maxSide) {
+  function boostContrast(image) {
+    const data = image.data;
+    let min = 255;
+    let max = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const y = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+      if (y < min) min = y;
+      if (y > max) max = y;
+    }
+    const span = Math.max(1, max - min);
+    if (span > 180) return image;
+    for (let i = 0; i < data.length; i += 4) {
+      const y = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+      const stretched = Math.max(0, Math.min(255, ((y - min) / span) * 255));
+      data[i] = stretched;
+      data[i + 1] = stretched;
+      data[i + 2] = stretched;
+    }
+    return image;
+  }
+
+  function scanRegionWithJsQr(frame, sx, sy, sw, sh, maxSide, upscale) {
     if (typeof jsQR !== "function") return null;
     const work = els["scan-work-canvas"];
     const ctx = work.getContext("2d", { willReadFrequently: true });
-    maxSide = maxSide || 640;
-    const scale = Math.min(1, maxSide / Math.max(sw, sh));
+    maxSide = maxSide || 960;
+    let scale = Math.min(1, maxSide / Math.max(sw, sh));
+    if (upscale && Math.max(sw, sh) < 720) scale = Math.min(2, maxSide / Math.max(sw, sh));
     const dw = Math.max(1, Math.round(sw * scale));
     const dh = Math.max(1, Math.round(sh * scale));
     if (work.width !== dw || work.height !== dh) {
       work.width = dw;
       work.height = dh;
     }
+    ctx.imageSmoothingEnabled = !upscale;
     ctx.drawImage(frame.canvas, sx, sy, sw, sh, 0, 0, dw, dh);
-    const image = ctx.getImageData(0, 0, dw, dh);
-    const result = jsQR(image.data, image.width, image.height, { inversionAttempts: "attemptBoth" });
+    let image = ctx.getImageData(0, 0, dw, dh);
+    let result = jsQR(image.data, image.width, image.height, { inversionAttempts: "attemptBoth" });
+    if (!result) {
+      image = boostContrast(ctx.getImageData(0, 0, dw, dh));
+      result = jsQR(image.data, image.width, image.height, { inversionAttempts: "attemptBoth" });
+    }
     if (!result) return null;
     return scaleJsQrBox(result, scale, sx, sy);
   }
 
   function detectWithJsQr(frame) {
+    const nativeMax = Math.min(1280, Math.max(frame.width, frame.height, 640));
     const crops = [
-      { w: 0.62, h: 0.62, max: 960 },
-      { w: 1, h: 1, max: 640 },
-      { w: 0.38, h: 0.38, max: 960 }
+      { x: 0.5, y: 0.5, w: 0.7, h: 0.7, upscale: true },
+      { x: 0.5, y: 0.5, w: 1, h: 1, upscale: frame.width < 900 },
+      { x: 0.5, y: 0.5, w: 0.42, h: 0.42, upscale: true },
+      { x: 0.32, y: 0.5, w: 0.58, h: 0.78, upscale: true },
+      { x: 0.68, y: 0.5, w: 0.58, h: 0.78, upscale: true },
+      { x: 0.5, y: 0.32, w: 0.78, h: 0.58, upscale: true },
+      { x: 0.5, y: 0.68, w: 0.78, h: 0.58, upscale: true }
     ];
     for (const crop of crops) {
       const sw = Math.max(1, Math.round(frame.width * crop.w));
       const sh = Math.max(1, Math.round(frame.height * crop.h));
-      const sx = Math.round((frame.width - sw) / 2);
-      const sy = Math.round((frame.height - sh) / 2);
-      const hit = scanRegionWithJsQr(frame, sx, sy, sw, sh, crop.max);
+      const sx = Math.max(0, Math.min(frame.width - sw, Math.round(frame.width * crop.x - sw / 2)));
+      const sy = Math.max(0, Math.min(frame.height - sh, Math.round(frame.height * crop.y - sh / 2)));
+      const hit = scanRegionWithJsQr(frame, sx, sy, sw, sh, nativeMax, crop.upscale);
       if (hit) return hit;
     }
     return null;
@@ -1131,8 +1423,6 @@
             handleClue(clueId, hit.box, "qr");
           }
         } else if (hit.text) {
-          els["scan-hint"].hidden = false;
-          els["scan-hint"].textContent = "QR read, but it is not a hunt clue.";
           if (hit.text !== state.lastUnknownQr) {
             state.lastUnknownQr = hit.text;
             logEvent("QR read, but it is not a hunt clue: " + hit.text, "error");
@@ -1218,9 +1508,9 @@
 
     if (!inOrder && !preview) {
       const line = already
-        ? "You already found that one! Next up is clue " + (needed || "the treasure") + "."
-        : REDIRECT_LINES[Math.floor(Math.random() * REDIRECT_LINES.length)].replace("{n}", needed === "finale" ? "the finale" : needed);
-      showSanta(box || defaultAnchor(), line, clueId, false);
+        ? state.already
+        : state.redirects[Math.floor(Math.random() * state.redirects.length)];
+      showSanta(box || defaultAnchor(), line, clueId, false, already ? "already" : "redirect");
       return;
     }
 
@@ -1233,18 +1523,15 @@
       saveState();
       updateProgress();
     }
-    showSanta(box || defaultAnchor(), state.clues[clueId], clueId, true);
+    showSanta(box || defaultAnchor(), state.clues[clueId], clueId, true, clueId);
     if (clueId === "finale" && state.found.includes("finale")) {
       window.setTimeout(() => {
         els.finale.hidden = false;
       }, 4200);
     }
-    if (source === "nfc") {
-      els["scan-hint"].textContent = "Tag found! Look around — Santa is in the room with you.";
-    }
   }
 
-  function showSanta(box, text, clueId, withStars) {
+  function showSanta(box, text, clueId, withStars, promptKey) {
     state.currentClue = clueId;
     state.anchor = {
       x: box.x,
@@ -1257,12 +1544,10 @@
     els["santa-anchor"].classList.remove("pop");
     void els["santa-anchor"].offsetWidth;
     els["santa-anchor"].classList.add("pop");
-    els["speech-text"].textContent = text;
     renderStars(clueId, withStars);
     state.santaVisible = true;
     updateSantaPose();
-    speak(text);
-    els["scan-hint"].hidden = true;
+    speak(text, promptKey || clueId);
     els["scan-reticle"].hidden = true;
   }
 
@@ -1290,7 +1575,7 @@
         state.stars[clueId] = collected;
         saveState();
         btn.classList.add("got");
-        speak("Yay!");
+        speak(state.yay, "yay");
       });
       els.stars.appendChild(btn);
     });
@@ -1367,7 +1652,7 @@
 
   function pointerDown(event) {
     if (!state.santaVisible) return;
-    if (event.target.closest("button, .speech-bubble, .drawer, .modal, .admin-btn")) return;
+    if (event.target.closest("button, .santa-anchor, .drawer, .modal, .admin-btn")) return;
     state.drag.active = true;
     state.drag.x = event.clientX;
     state.drag.y = event.clientY;
@@ -1418,6 +1703,9 @@
     els["edit-2"].value = state.clues["2"];
     els["edit-3"].value = state.clues["3"];
     els["edit-finale"].value = state.clues.finale;
+    els["edit-yay"].value = state.yay;
+    els["edit-already"].value = state.already;
+    els["edit-redirects"].value = state.redirects.join("\n");
   }
 
   function clueUrl(id) {
@@ -1471,8 +1759,6 @@
     els.finale.hidden = true;
     els["ar-layer"].hidden = true;
     state.santaVisible = false;
-    els["scan-hint"].hidden = !state.started;
-    els["scan-hint"].textContent = "Find a clue card!";
     els["scan-reticle"].hidden = !state.started;
   }
 
@@ -1481,7 +1767,6 @@
     state.started = true;
     els["start-screen"].hidden = true;
     els["kid-progress"].hidden = false;
-    els["scan-hint"].hidden = false;
     els["scan-reticle"].hidden = false;
     await setupDetector();
     if (!("NDEFReader" in window)) setNfcStatus("Unsupported");
@@ -1503,11 +1788,12 @@
 
   function bindEvents() {
     els["btn-start"].addEventListener("click", startHunt);
-    els["speech-bubble"].addEventListener("click", (event) => {
+    els["santa-anchor"].addEventListener("click", (event) => {
+      if (event.target.closest(".star")) return;
       event.stopPropagation();
       replaySpeech();
     });
-    els["speech-bubble"].addEventListener("keydown", (event) => {
+    els["santa-anchor"].addEventListener("keydown", (event) => {
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
         replaySpeech();
@@ -1556,6 +1842,10 @@
       state.clues["2"] = els["edit-2"].value.trim() || DEFAULT_CLUES["2"];
       state.clues["3"] = els["edit-3"].value.trim() || DEFAULT_CLUES["3"];
       state.clues.finale = els["edit-finale"].value.trim() || DEFAULT_CLUES.finale;
+      state.yay = els["edit-yay"].value.trim() || CONFIG.prompts.yay;
+      state.already = els["edit-already"].value.trim() || CONFIG.prompts.already;
+      const redirects = els["edit-redirects"].value.split(/\n+/).map((line) => line.trim()).filter(Boolean);
+      state.redirects = redirects.length ? redirects : REDIRECT_LINES.slice();
       saveState();
       els["editor-modal"].hidden = true;
     });
@@ -1592,22 +1882,27 @@
 
   function registerWorker() {
     if (!("serviceWorker" in navigator)) return;
-    navigator.serviceWorker.register("sw.js").catch((err) => {
+    const version = encodeURIComponent(APP_VERSION || "dev");
+    navigator.serviceWorker.register("sw.js?v=" + version).catch((err) => {
       console.warn("Service worker registration failed", err);
     });
   }
 
-  function init() {
+  async function init() {
     cacheDom();
-    loadState();
     bindEvents();
-    setVersionLabels();
-    loadVersion();
+    const reloading = await prepareVersionAndCache();
+    if (reloading) return;
+    await loadVoiceConfig();
+    await loadPrompts();
+    loadState();
     fillSpeechControls();
     refreshSpeechStatus();
     preloadVoiceClips();
     updateProgress();
     if (!("NDEFReader" in window)) setNfcStatus("Unsupported");
+    if (els["btn-start"]) els["btn-start"].disabled = false;
+    ensureJsQr();
     registerWorker();
   }
 
