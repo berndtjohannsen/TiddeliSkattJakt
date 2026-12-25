@@ -247,7 +247,12 @@ html, body {
   position: relative;
   animation: start-pulse 1.8s ease-in-out infinite;
 }
-.start-santa { font-size: 92px; line-height: 1; }
+.start-santa {
+  font-size: 92px;
+  line-height: 1;
+  display: inline-block;
+  animation: start-santa-bob 1.8s ease-in-out infinite;
+}
 .start-play {
   position: absolute;
   right: 18px;
@@ -284,62 +289,6 @@ html, body {
 .santa-anchor.pop {
   animation: pop-out 0.55s cubic-bezier(0.18, 1.3, 0.32, 1);
 }
-.tap-rings {
-  position: absolute;
-  left: 50%;
-  top: 58%;
-  width: 168px;
-  height: 168px;
-  transform: translate(-50%, -50%);
-  pointer-events: none;
-  z-index: 1;
-}
-.tap-rings i {
-  position: absolute;
-  inset: 0;
-  border: 3px solid rgba(245, 196, 81, 0.85);
-  border-radius: 50%;
-  animation: tap-ring 1.8s ease-out infinite;
-}
-.tap-rings i:nth-child(2) { animation-delay: 0.9s; }
-.tap-hand {
-  position: absolute;
-  left: 58%;
-  top: 62%;
-  z-index: 3;
-  width: 28px;
-  height: 36px;
-  pointer-events: none;
-  transform-origin: 50% 0;
-  animation: tap-press 1.8s ease-in-out infinite;
-}
-.tap-hand:before {
-  content: "";
-  position: absolute;
-  left: 8px;
-  top: 0;
-  width: 12px;
-  height: 22px;
-  border-radius: 8px;
-  background: #fff7ed;
-  box-shadow: 0 2px 6px rgba(0,0,0,0.28);
-}
-.tap-hand:after {
-  content: "";
-  position: absolute;
-  left: 4px;
-  top: 16px;
-  width: 20px;
-  height: 16px;
-  border-radius: 10px 10px 12px 12px;
-  background: #fff7ed;
-  box-shadow: 0 2px 6px rgba(0,0,0,0.28);
-}
-.santa-anchor.speaking .tap-rings,
-.santa-anchor.speaking .tap-hand {
-  opacity: 0;
-  animation: none;
-}
 .santa-glow {
   position: absolute;
   left: 50%;
@@ -349,19 +298,123 @@ html, body {
   transform: translate(-50%, -50%);
   background: radial-gradient(circle, rgba(245, 196, 81, 0.45), transparent 68%);
   filter: blur(6px);
+  animation: glow-pulse 2.4s ease-in-out infinite;
 }
 .santa-figure { animation: bob 2.4s ease-in-out infinite; }
-.santa-svg { width: 220px; height: 280px; display: block; }
-.santa-hand.right { animation: wave 1.6s ease-in-out infinite; transform-origin: 174px 222px; }
+.santa-svg { width: 220px; height: 280px; display: block; overflow: visible; }
+.santa-body,
+.santa-head,
+.santa-hat,
+.santa-beard,
+.santa-mustache,
+.santa-brows,
+.santa-arm,
+.santa-pupil,
+.santa-cheek,
+.santa-shadow,
+.santa-speaker {
+  transform-box: fill-box;
+}
+.santa-body {
+  transform-origin: 50% 88%;
+  animation: breathe 2.4s ease-in-out infinite;
+}
+.santa-head {
+  transform-origin: 50% 92%;
+  animation: head-idle 3.2s ease-in-out infinite;
+}
+.santa-hat {
+  transform-origin: 50% 100%;
+  animation: hat-sway 3.2s ease-in-out infinite;
+}
+.santa-beard {
+  transform-origin: 50% 0%;
+  animation: beard-sway 2.4s ease-in-out infinite;
+}
+.santa-mustache {
+  transform-origin: 50% 40%;
+}
+.santa-brows {
+  transform-origin: 50% 100%;
+  animation: brow-lift 5.6s ease-in-out infinite;
+}
+.santa-arm.left {
+  transform-origin: 82% 12%;
+  animation: arm-idle 2.8s ease-in-out infinite;
+}
+.santa-arm.right {
+  transform-origin: 18% 12%;
+  animation: wave 1.35s ease-in-out infinite;
+}
 .santa-eye { animation: blink 4.8s infinite; transform-origin: center; transform-box: fill-box; }
+.santa-pupil {
+  transform-origin: center;
+  animation: look-around 6.4s ease-in-out infinite;
+}
+.santa-cheek { animation: cheek-glow 2.4s ease-in-out infinite; }
+.santa-shadow {
+  transform-origin: center;
+  animation: shadow-bob 2.4s ease-in-out infinite;
+}
 .santa-mouth-open { opacity: 0; }
 .santa-mouth-closed { opacity: 1; }
+.santa-mouth-happy,
+.santa-eyes-happy { opacity: 0; }
+.santa-anchor.speaking .santa-figure { animation: bob-speak 0.62s ease-in-out infinite; }
+.santa-anchor.speaking .santa-body { animation: breathe-speak 0.62s ease-in-out infinite; }
+.santa-anchor.speaking .santa-head { animation: head-speak 0.62s ease-in-out infinite; }
+.santa-anchor.speaking .santa-hat { animation: hat-speak 0.62s ease-in-out infinite; }
+.santa-anchor.speaking .santa-beard { animation: beard-speak 0.42s ease-in-out infinite; }
+.santa-anchor.speaking .santa-mustache { animation: mustache-speak 0.42s ease-in-out infinite; }
+.santa-anchor.speaking .santa-brows { animation: brow-speak 0.62s ease-in-out infinite; }
+.santa-anchor.speaking .santa-arm.left { animation: arm-speak 0.7s ease-in-out infinite; }
+.santa-anchor.speaking .santa-arm.right { animation: wave-speak 0.55s ease-in-out infinite; }
+.santa-anchor.speaking .santa-cheek { animation: cheek-speak 0.62s ease-in-out infinite; }
+.santa-anchor.speaking .santa-shadow { animation: shadow-speak 0.62s ease-in-out infinite; }
+.santa-anchor.speaking .santa-glow { animation: glow-speak 0.62s ease-in-out infinite; }
+.santa-anchor.speaking .santa-speaker {
+  transform-origin: center;
+  animation: speaker-pulse 0.42s ease-in-out infinite;
+}
 .santa-anchor.speaking .santa-mouth-closed { opacity: 0; }
 .santa-anchor.speaking .santa-mouth-open {
   opacity: 1;
   transform-box: fill-box;
   transform-origin: center;
-  animation: lips 0.26s ease-in-out infinite;
+  animation: lips 0.22s ease-in-out infinite;
+}
+.santa-anchor.happy .santa-figure,
+.santa-anchor.happy.speaking .santa-figure { animation: hop-happy 0.7s ease-in-out infinite; }
+.santa-anchor.happy .santa-body,
+.santa-anchor.happy.speaking .santa-body { animation: dance-happy 0.7s ease-in-out infinite; }
+.santa-anchor.happy .santa-head,
+.santa-anchor.happy.speaking .santa-head { animation: head-happy 0.7s ease-in-out infinite; }
+.santa-anchor.happy .santa-hat,
+.santa-anchor.happy.speaking .santa-hat { animation: hat-happy 0.7s ease-in-out infinite; }
+.santa-anchor.happy .santa-beard,
+.santa-anchor.happy.speaking .santa-beard { animation: beard-happy 0.7s ease-in-out infinite; }
+.santa-anchor.happy .santa-brows,
+.santa-anchor.happy.speaking .santa-brows { animation: brow-happy 0.7s ease-in-out infinite; }
+.santa-anchor.happy .santa-arm.left,
+.santa-anchor.happy.speaking .santa-arm.left { animation: cheer-left 0.55s ease-in-out infinite; }
+.santa-anchor.happy .santa-arm.right,
+.santa-anchor.happy.speaking .santa-arm.right { animation: cheer-right 0.55s ease-in-out infinite; }
+.santa-anchor.happy .santa-cheek,
+.santa-anchor.happy.speaking .santa-cheek { animation: cheek-happy 0.7s ease-in-out infinite; }
+.santa-anchor.happy .santa-shadow,
+.santa-anchor.happy.speaking .santa-shadow { animation: shadow-happy 0.7s ease-in-out infinite; }
+.santa-anchor.happy .santa-glow,
+.santa-anchor.happy.speaking .santa-glow { animation: glow-happy 0.7s ease-in-out infinite; }
+.santa-anchor.happy .santa-eye { opacity: 0; animation: none; }
+.santa-anchor.happy .santa-eyes-happy { opacity: 1; }
+.santa-anchor.happy .santa-mouth-closed { opacity: 0; }
+.santa-anchor.happy .santa-mouth-happy { opacity: 1; }
+.santa-anchor.happy.speaking .santa-mouth-happy { opacity: 0; }
+.santa-anchor.happy.speaking .santa-mouth-open {
+  opacity: 1;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: lips 0.18s ease-in-out infinite;
 }
 
 .stars { position: absolute; inset: 0; pointer-events: none; }
@@ -404,6 +457,34 @@ html, body {
   font-size: 30px;
 }
 
+.finale-fx {
+  position: fixed;
+  inset: 0;
+  z-index: 28;
+  pointer-events: none;
+  overflow: hidden;
+}
+.finale-fx.burst:before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 46%, rgba(245, 196, 81, 0.55), transparent 42%);
+  animation: finale-flash 1.1s ease-out;
+}
+.finale-fx i {
+  position: absolute;
+  top: -16px;
+  width: 10px;
+  height: 14px;
+  border-radius: 2px;
+  animation: finale-fall 2.8s linear forwards;
+}
+.finale-fx i.spark {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  box-shadow: 0 0 10px currentColor;
+}
 .finale {
   position: fixed;
   inset: 0;
@@ -412,6 +493,19 @@ html, body {
   place-items: center;
   background: rgba(7, 17, 31, 0.55);
   padding: 20px;
+  overflow: hidden;
+}
+.finale-sparkles {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    radial-gradient(2px 2px at 12% 18%, #f5c451, transparent),
+    radial-gradient(2px 2px at 78% 22%, #fff7ed, transparent),
+    radial-gradient(3px 3px at 32% 72%, #f5c451, transparent),
+    radial-gradient(2px 2px at 88% 68%, #fff7ed, transparent),
+    radial-gradient(2px 2px at 54% 12%, #fde68a, transparent);
+  animation: finale-twinkle 1.4s ease-in-out infinite;
 }
 .finale-card, .modal-card, .drawer {
   background: var(--card);
@@ -419,8 +513,18 @@ html, body {
   border-radius: 22px;
   padding: 20px;
 }
-.finale-card { text-align: center; width: min(420px, 100%); }
-.treasure { font-size: 64px; }
+.finale-card {
+  position: relative;
+  text-align: center;
+  width: min(420px, 100%);
+  animation: finale-pop 0.55s cubic-bezier(0.18, 1.3, 0.32, 1);
+  box-shadow: 0 0 40px rgba(245, 196, 81, 0.35);
+}
+.treasure {
+  font-size: 72px;
+  animation: treasure-bounce 1.1s ease-in-out infinite;
+  filter: drop-shadow(0 0 16px rgba(245, 196, 81, 0.8));
+}
 
 .drawer {
   position: fixed;
@@ -513,12 +617,111 @@ html, body {
 .snow:after { content: ""; animation-duration: 24s; opacity: 0.3; }
 
 @keyframes bob {
+  0%, 100% { transform: translateY(0) rotate(-1.4deg); }
+  50% { transform: translateY(-11px) rotate(1.4deg); }
+}
+@keyframes bob-speak {
+  0%, 100% { transform: translateY(0) rotate(-2deg); }
+  50% { transform: translateY(-8px) rotate(2deg); }
+}
+@keyframes breathe {
+  0%, 100% { transform: scale(1, 1); }
+  50% { transform: scale(1.03, 0.97); }
+}
+@keyframes breathe-speak {
+  0%, 100% { transform: scale(1.02, 0.98); }
+  50% { transform: scale(0.98, 1.03); }
+}
+@keyframes head-idle {
+  0%, 100% { transform: rotate(-3deg) translateY(0); }
+  50% { transform: rotate(3.2deg) translateY(-2px); }
+}
+@keyframes head-speak {
+  0%, 100% { transform: rotate(-4deg) translateY(0); }
+  50% { transform: rotate(4deg) translateY(2px); }
+}
+@keyframes hat-sway {
+  0%, 100% { transform: rotate(4deg); }
+  50% { transform: rotate(-5deg); }
+}
+@keyframes hat-speak {
+  0%, 100% { transform: rotate(6deg) translateY(0); }
+  50% { transform: rotate(-6deg) translateY(-1px); }
+}
+@keyframes beard-sway {
+  0%, 100% { transform: rotate(-1.5deg) scaleY(1); }
+  50% { transform: rotate(1.5deg) scaleY(1.05); }
+}
+@keyframes beard-speak {
+  0%, 100% { transform: scaleY(1) translateY(0); }
+  50% { transform: scaleY(1.08) translateY(2px); }
+}
+@keyframes mustache-speak {
+  0%, 100% { transform: translateY(0) scaleX(1); }
+  50% { transform: translateY(1px) scaleX(1.06); }
+}
+@keyframes brow-lift {
+  0%, 78%, 100% { transform: translateY(0); }
+  86% { transform: translateY(-3px); }
+  92% { transform: translateY(0); }
+}
+@keyframes brow-speak {
   0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-8px); }
+  50% { transform: translateY(-2.5px); }
+}
+@keyframes arm-idle {
+  0%, 100% { transform: rotate(6deg); }
+  50% { transform: rotate(-8deg); }
+}
+@keyframes arm-speak {
+  0%, 100% { transform: rotate(10deg); }
+  50% { transform: rotate(-12deg); }
 }
 @keyframes wave {
-  0%, 100% { transform: rotate(0deg); }
-  50% { transform: rotate(18deg); }
+  0%, 100% { transform: rotate(-10deg); }
+  50% { transform: rotate(26deg); }
+}
+@keyframes wave-speak {
+  0%, 100% { transform: rotate(-16deg); }
+  50% { transform: rotate(32deg); }
+}
+@keyframes look-around {
+  0%, 18%, 100% { transform: translate(0, 0); }
+  28%, 42% { transform: translate(1.8px, 0.4px); }
+  54%, 68% { transform: translate(-1.6px, 0.2px); }
+  80%, 90% { transform: translate(0.4px, -1px); }
+}
+@keyframes cheek-glow {
+  0%, 100% { opacity: 0.62; }
+  50% { opacity: 0.92; }
+}
+@keyframes cheek-speak {
+  0%, 100% { opacity: 0.7; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.12); }
+}
+@keyframes shadow-bob {
+  0%, 100% { transform: scale(1); opacity: 0.28; }
+  50% { transform: scale(0.88); opacity: 0.18; }
+}
+@keyframes shadow-speak {
+  0%, 100% { transform: scale(1); opacity: 0.28; }
+  50% { transform: scale(0.9); opacity: 0.16; }
+}
+@keyframes glow-pulse {
+  0%, 100% { opacity: 0.7; transform: translate(-50%, -50%) scale(1); }
+  50% { opacity: 1; transform: translate(-50%, -50%) scale(1.08); }
+}
+@keyframes glow-speak {
+  0%, 100% { opacity: 0.8; transform: translate(-50%, -50%) scale(1.02); }
+  50% { opacity: 1; transform: translate(-50%, -50%) scale(1.16); }
+}
+@keyframes speaker-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.12); }
+}
+@keyframes start-santa-bob {
+  0%, 100% { transform: translateY(0) rotate(-4deg); }
+  50% { transform: translateY(-8px) rotate(4deg); }
 }
 @keyframes blink {
   0%, 92%, 100% { transform: scaleY(1); }
@@ -544,14 +747,71 @@ html, body {
   0%, 100% { transform: scaleY(0.35); }
   50% { transform: scaleY(1); }
 }
-@keyframes tap-ring {
-  0% { transform: scale(0.72); opacity: 0.9; }
-  100% { transform: scale(1.18); opacity: 0; }
+@keyframes finale-flash {
+  0% { opacity: 0; }
+  25% { opacity: 1; }
+  100% { opacity: 0; }
 }
-@keyframes tap-press {
+@keyframes finale-fall {
+  0% { transform: translateY(0) rotate(0deg); opacity: 1; }
+  100% { transform: translateY(110vh) rotate(420deg); opacity: 0.15; }
+}
+@keyframes finale-twinkle {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 1; }
+}
+@keyframes finale-pop {
+  0% { transform: scale(0.6); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
+}
+@keyframes treasure-bounce {
   0%, 100% { transform: translateY(0) scale(1); }
-  35% { transform: translateY(8px) scale(0.92); }
-  55% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-8px) scale(1.08); }
+}
+@keyframes hop-happy {
+  0%, 100% { transform: translateY(0) rotate(-4deg) scale(1); }
+  35% { transform: translateY(-22px) rotate(3deg) scale(1.05); }
+  55% { transform: translateY(-4px) rotate(-2deg) scale(0.98); }
+}
+@keyframes dance-happy {
+  0%, 100% { transform: rotate(-6deg) scale(1.02, 0.98); }
+  50% { transform: rotate(6deg) scale(0.98, 1.04); }
+}
+@keyframes head-happy {
+  0%, 100% { transform: rotate(-7deg) translateY(0); }
+  50% { transform: rotate(7deg) translateY(-3px); }
+}
+@keyframes hat-happy {
+  0%, 100% { transform: rotate(8deg) translateY(0); }
+  50% { transform: rotate(-9deg) translateY(-2px); }
+}
+@keyframes beard-happy {
+  0%, 100% { transform: rotate(-3deg) scaleY(1); }
+  50% { transform: rotate(3deg) scaleY(1.08); }
+}
+@keyframes brow-happy {
+  0%, 100% { transform: translateY(-2px); }
+  50% { transform: translateY(-5px); }
+}
+@keyframes cheer-left {
+  0%, 100% { transform: rotate(-28deg); }
+  50% { transform: rotate(-58deg); }
+}
+@keyframes cheer-right {
+  0%, 100% { transform: rotate(28deg); }
+  50% { transform: rotate(58deg); }
+}
+@keyframes cheek-happy {
+  0%, 100% { opacity: 0.85; transform: scale(1.08); }
+  50% { opacity: 1; transform: scale(1.22); }
+}
+@keyframes shadow-happy {
+  0%, 100% { transform: scale(1); opacity: 0.28; }
+  35% { transform: scale(0.72); opacity: 0.12; }
+}
+@keyframes glow-happy {
+  0%, 100% { opacity: 0.85; transform: translate(-50%, -50%) scale(1.08); }
+  50% { opacity: 1; transform: translate(-50%, -50%) scale(1.28); }
 }
 @media print {
   body * { visibility: hidden; }

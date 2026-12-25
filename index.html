@@ -84,21 +84,32 @@
   <div id="ar-layer" class="ar-layer" hidden>
     <div id="santa-anchor" class="santa-anchor" role="button" tabindex="0" aria-label="Tap Santa to hear him again">
       <div id="santa-glow" class="santa-glow"></div>
-      <div class="tap-rings" aria-hidden="true"><i></i><i></i></div>
       <div id="santa-figure" class="santa-figure" aria-hidden="true">
         <svg viewBox="0 0 220 280" class="santa-svg">
           <ellipse class="santa-shadow" cx="110" cy="268" rx="58" ry="9" fill="#000" opacity="0.28" />
           <g class="santa-body">
-            <ellipse cx="52" cy="196" rx="18" ry="30" fill="#b91c1c" />
-            <ellipse cx="168" cy="196" rx="18" ry="30" fill="#b91c1c" />
+            <g class="santa-arm left">
+              <ellipse cx="52" cy="196" rx="18" ry="30" fill="#b91c1c" />
+              <ellipse class="santa-hand left" cx="46" cy="222" rx="15" ry="13" fill="#f3c7a1" />
+            </g>
+            <g class="santa-arm right">
+              <ellipse cx="168" cy="196" rx="18" ry="30" fill="#b91c1c" />
+              <ellipse class="santa-hand right" cx="174" cy="222" rx="15" ry="13" fill="#f3c7a1" />
+            </g>
             <path d="M58 168 Q110 150 162 168 L170 236 Q110 258 50 236 Z" fill="#dc2626" />
             <path d="M70 176 Q110 164 150 176 L154 228 Q110 244 66 228 Z" fill="#b91c1c" />
             <path d="M62 168 Q110 188 158 168 L154 182 Q110 200 66 182 Z" fill="#f8fafc" />
-            <rect x="78" y="196" width="64" height="14" rx="5" fill="#1f2937" />
-            <rect x="100" y="192" width="20" height="22" rx="4" fill="#fbbf24" />
-            <rect x="104" y="196" width="12" height="14" rx="2" fill="#f59e0b" />
-            <ellipse class="santa-hand left" cx="46" cy="222" rx="15" ry="13" fill="#f3c7a1" />
-            <ellipse class="santa-hand right" cx="174" cy="222" rx="15" ry="13" fill="#f3c7a1" />
+            <g transform="translate(110 194)">
+              <g class="santa-speaker">
+                <circle r="16" fill="#fff7ed" />
+                <path d="M-8 -4 H-3.5 L4 -9.5 V9.5 L-3.5 4 H-8 Z" fill="#9a3412" />
+                <path d="M6.5 -5.5 Q11 0 6.5 5.5" fill="none" stroke="#9a3412" stroke-width="2" stroke-linecap="round" />
+                <path d="M9.5 -8.5 Q16 0 9.5 8.5" fill="none" stroke="#9a3412" stroke-width="2" stroke-linecap="round" />
+              </g>
+            </g>
+            <rect x="78" y="216" width="64" height="12" rx="5" fill="#1f2937" />
+            <rect x="100" y="212" width="20" height="20" rx="4" fill="#fbbf24" />
+            <rect x="104" y="216" width="12" height="12" rx="2" fill="#f59e0b" />
             <ellipse cx="84" cy="250" rx="20" ry="11" fill="#111827" />
             <ellipse cx="136" cy="250" rx="20" ry="11" fill="#111827" />
             <ellipse cx="84" cy="246" rx="16" ry="6" fill="#1f2937" />
@@ -108,45 +119,60 @@
             <ellipse cx="110" cy="112" rx="44" ry="46" fill="#f6d2b0" />
             <ellipse cx="78" cy="118" rx="8" ry="10" fill="#f0b48a" />
             <ellipse cx="142" cy="118" rx="8" ry="10" fill="#f0b48a" />
-            <ellipse cx="86" cy="122" rx="9" ry="6" fill="#f4a6a0" opacity="0.75" />
-            <ellipse cx="134" cy="122" rx="9" ry="6" fill="#f4a6a0" opacity="0.75" />
+            <ellipse class="santa-cheek" cx="86" cy="122" rx="9" ry="6" fill="#f4a6a0" opacity="0.75" />
+            <ellipse class="santa-cheek" cx="134" cy="122" rx="9" ry="6" fill="#f4a6a0" opacity="0.75" />
             <g class="santa-eye">
               <ellipse cx="94" cy="104" rx="6.5" ry="7.5" fill="#fff" />
-              <circle cx="95" cy="105" r="3.4" fill="#1f2937" />
-              <circle cx="96.4" cy="103.4" r="1.2" fill="#fff" />
+              <g class="santa-pupil">
+                <circle cx="95" cy="105" r="3.4" fill="#1f2937" />
+                <circle cx="96.4" cy="103.4" r="1.2" fill="#fff" />
+              </g>
             </g>
             <g class="santa-eye">
               <ellipse cx="126" cy="104" rx="6.5" ry="7.5" fill="#fff" />
-              <circle cx="127" cy="105" r="3.4" fill="#1f2937" />
-              <circle cx="128.4" cy="103.4" r="1.2" fill="#fff" />
+              <g class="santa-pupil">
+                <circle cx="127" cy="105" r="3.4" fill="#1f2937" />
+                <circle cx="128.4" cy="103.4" r="1.2" fill="#fff" />
+              </g>
             </g>
-            <path d="M84 94 Q94 88 104 94" fill="none" stroke="#7c4a2d" stroke-width="2.2" stroke-linecap="round" />
-            <path d="M116 94 Q126 88 136 94" fill="none" stroke="#7c4a2d" stroke-width="2.2" stroke-linecap="round" />
+            <g class="santa-eyes-happy">
+              <path d="M86 106 Q94 97 102 106" fill="none" stroke="#1f2937" stroke-width="2.6" stroke-linecap="round" />
+              <path d="M118 106 Q126 97 134 106" fill="none" stroke="#1f2937" stroke-width="2.6" stroke-linecap="round" />
+            </g>
+            <g class="santa-brows">
+              <path d="M84 94 Q94 88 104 94" fill="none" stroke="#7c4a2d" stroke-width="2.2" stroke-linecap="round" />
+              <path d="M116 94 Q126 88 136 94" fill="none" stroke="#7c4a2d" stroke-width="2.2" stroke-linecap="round" />
+            </g>
             <ellipse cx="110" cy="116" rx="7" ry="5.5" fill="#efb0a4" />
-            <path d="M70 128 Q76 172 110 180 Q144 172 150 128 Q136 154 110 158 Q84 154 70 128 Z" fill="#f8fafc" />
-            <path d="M82 142 Q110 170 138 142 Q126 160 110 164 Q94 160 82 142 Z" fill="#e5e7eb" />
+            <g class="santa-beard">
+              <path d="M70 128 Q76 172 110 180 Q144 172 150 128 Q136 154 110 158 Q84 154 70 128 Z" fill="#f8fafc" />
+              <path d="M82 142 Q110 170 138 142 Q126 160 110 164 Q94 160 82 142 Z" fill="#e5e7eb" />
+            </g>
             <path class="santa-mustache" d="M78 124 Q94 116 110 124 Q126 116 142 124 Q126 132 110 128 Q94 132 78 124 Z" fill="#f8fafc" />
             <g class="santa-mouth">
               <path class="santa-mouth-closed" d="M98 136 Q110 144 122 136" fill="none" stroke="#9a3412" stroke-width="2.6" stroke-linecap="round" />
+              <path class="santa-mouth-happy" d="M94 133 Q110 152 126 133" fill="none" stroke="#9a3412" stroke-width="3" stroke-linecap="round" />
               <ellipse class="santa-mouth-open" cx="110" cy="138" rx="9" ry="7" fill="#7f1d1d" />
               <ellipse class="santa-mouth-open santa-tongue" cx="110" cy="141" rx="5" ry="3" fill="#fb7185" />
             </g>
-            <path d="M62 78 Q110 18 158 78 L150 92 Q110 46 70 92 Z" fill="#dc2626" />
-            <path d="M70 86 Q110 58 150 86" fill="none" stroke="#b91c1c" stroke-width="3" />
-            <ellipse cx="110" cy="90" rx="52" ry="13" fill="#f8fafc" />
-            <circle cx="160" cy="52" r="13" fill="#f8fafc" />
-            <circle cx="156" cy="48" r="5" fill="#fff" opacity="0.7" />
+            <g class="santa-hat">
+              <path d="M62 78 Q110 18 158 78 L150 92 Q110 46 70 92 Z" fill="#dc2626" />
+              <path d="M70 86 Q110 58 150 86" fill="none" stroke="#b91c1c" stroke-width="3" />
+              <ellipse cx="110" cy="90" rx="52" ry="13" fill="#f8fafc" />
+            </g>
           </g>
         </svg>
       </div>
-      <div class="tap-hand" aria-hidden="true"></div>
       <div id="stars" class="stars"></div>
     </div>
     <div id="edge-arrow" class="edge-arrow" hidden>←</div>
     <button type="button" id="btn-center" class="icon-btn center-btn" hidden aria-label="Center">◎</button>
   </div>
 
+  <div id="finale-fx" class="finale-fx" hidden aria-hidden="true"></div>
+
   <div id="finale" class="finale" hidden>
+    <div class="finale-sparkles" aria-hidden="true"></div>
     <div class="finale-card">
       <div class="treasure">🎁</div>
       <button type="button" id="btn-play-again" class="icon-btn play-again" aria-label="Hunt again">↻</button>

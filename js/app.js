@@ -59,8 +59,6 @@
   let speechWatch = 0;
   let audioCtx = null;
   let voicePlayer = null;
-  let cameraHeldForSpeech = false;
-  let cameraResumeTimer = 0;
 
   const els = {};
 
@@ -77,7 +75,7 @@
       "camera-banner", "camera-error-text", "btn-retry-camera", "btn-dismiss-banner",
       "start-screen", "btn-start", "ar-layer", "santa-anchor", "santa-glow",
       "santa-voice",
-      "stars", "edge-arrow", "btn-center", "finale", "btn-play-again",
+      "stars", "edge-arrow", "btn-center", "finale", "finale-fx", "btn-play-again",
       "editor-modal", "btn-close-editor", "clue-form", "edit-intro", "edit-1",
       "edit-2", "edit-3", "edit-finale", "edit-yay", "edit-already", "edit-redirects",
       "btn-reset-hunt", "print-modal", "btn-close-print",
@@ -631,13 +629,11 @@
     voicePlayer.addEventListener("ended", () => {
       if (els["santa-anchor"]) els["santa-anchor"].classList.remove("speaking");
       logEvent("Recorded clip finished.");
-      releaseCameraAfterSpeech();
     });
     voicePlayer.addEventListener("error", () => {
       if (els["santa-anchor"]) els["santa-anchor"].classList.remove("speaking");
       setSpeechStatus("Recorded clip failed to play. Check media volume and reload the page.", "error");
       logEvent("Recorded clip failed to play. Check media volume and reload the page.", "error");
-      releaseCameraAfterSpeech();
     });
     return voicePlayer;
   }
@@ -719,36 +715,8 @@
     }
   }
 
-  function holdCameraForSpeech() {
-    if (!isAndroid() || cameraHeldForSpeech) return;
-    cameraHeldForSpeech = true;
-    if (state.stream || state.scanning) {
-      state.scanning = false;
-      window.clearTimeout(state.scanTimer);
-      stopCamera();
-      logEvent("Camera paused so phone speech can play.");
-    }
-    window.clearTimeout(cameraResumeTimer);
-    cameraResumeTimer = window.setTimeout(() => {
-      logEvent("Speech wait timed out. Starting the camera again.", "error");
-      releaseCameraAfterSpeech();
-    }, 12000);
-  }
-
-  async function releaseCameraAfterSpeech() {
-    window.clearTimeout(cameraResumeTimer);
-    if (!cameraHeldForSpeech) return;
-    cameraHeldForSpeech = false;
-    if (!state.started) return;
-    const ok = await startCamera();
-    if (ok) {
-      beginScanning();
-    }
-  }
-
   function playClip(src) {
     if (!src) return false;
-    holdCameraForSpeech();
     stopVoice();
     const player = getVoicePlayer();
     const absolute = new URL(src, window.location.href).href;
@@ -767,7 +735,6 @@
         if (els["santa-anchor"]) els["santa-anchor"].classList.remove("speaking");
         setSpeechStatus("Recorded clip was blocked: " + (err && err.message ? err.message : "play failed") + ". Tap again and turn media volume up.", "error");
         logEvent("Recorded clip was blocked: " + (err && err.message ? err.message : "play failed") + ". Tap again and turn media volume up.", "error");
-        releaseCameraAfterSpeech();
       });
     }
     return true;
@@ -779,7 +746,6 @@
       logEvent("This browser has no text-to-speech.", "error");
       return;
     }
-    holdCameraForSpeech();
     const allowVoice = !options || options.allowVoice !== false;
     const synth = window.speechSynthesis;
     try {
@@ -808,7 +774,6 @@
       if (els["santa-anchor"]) els["santa-anchor"].classList.remove("speaking");
       setSpeechStatus("Phone speech finished.", "ok");
       logEvent("Phone speech finished.");
-      releaseCameraAfterSpeech();
     };
     utter.onerror = (event) => {
       const code = event && event.error ? event.error : "unknown";
@@ -821,7 +786,6 @@
       setSpeechStatus("Phone speech failed: " + code + ". Check Text-to-speech settings and media volume.", "error");
       logEvent("Phone speech failed: " + code + ". Check Text-to-speech settings and media volume.", "error");
       if (playRecordedFallback(text)) return;
-      releaseCameraAfterSpeech();
     };
     currentUtterance = utter;
     window.clearTimeout(speechWatch);
@@ -839,7 +803,6 @@
       if (els["santa-anchor"]) els["santa-anchor"].classList.remove("speaking");
       logEvent("Phone speech did not start. On the Pixel, open Settings, search Text-to-speech, and turn media volume up.", "error");
       if (playRecordedFallback(text)) return;
-      releaseCameraAfterSpeech();
     }, isAndroid() ? 2500 : 1200);
   }
 
@@ -1525,10 +1488,38 @@
     }
     showSanta(box || defaultAnchor(), state.clues[clueId], clueId, true, clueId);
     if (clueId === "finale" && state.found.includes("finale")) {
+      playFinaleEffect();
       window.setTimeout(() => {
         els.finale.hidden = false;
       }, 4200);
     }
+  }
+
+  function playFinaleEffect() {
+    const fx = els["finale-fx"];
+    if (!fx) return;
+    fx.hidden = false;
+    fx.innerHTML = "";
+    fx.classList.remove("burst");
+    void fx.offsetWidth;
+    fx.classList.add("burst");
+    const colors = ["#f5c451", "#fff7ed", "#ef4444", "#86efac", "#fde68a"];
+    for (let i = 0; i < 42; i++) {
+      const bit = document.createElement("i");
+      if (i % 3 === 0) bit.className = "spark";
+      bit.style.left = (Math.random() * 100) + "%";
+      bit.style.animationDelay = (Math.random() * 0.45) + "s";
+      bit.style.animationDuration = (2.2 + Math.random() * 1.2) + "s";
+      bit.style.background = colors[i % colors.length];
+      bit.style.color = colors[i % colors.length];
+      fx.appendChild(bit);
+    }
+    window.clearTimeout(playFinaleEffect.timer);
+    playFinaleEffect.timer = window.setTimeout(() => {
+      fx.hidden = true;
+      fx.innerHTML = "";
+      fx.classList.remove("burst");
+    }, 4200);
   }
 
   function showSanta(box, text, clueId, withStars, promptKey) {
@@ -1544,6 +1535,7 @@
     els["santa-anchor"].classList.remove("pop");
     void els["santa-anchor"].offsetWidth;
     els["santa-anchor"].classList.add("pop");
+    els["santa-anchor"].classList.toggle("happy", promptKey === "finale" && state.found.includes("finale"));
     renderStars(clueId, withStars);
     state.santaVisible = true;
     updateSantaPose();
@@ -1757,6 +1749,11 @@
     saveState();
     updateProgress();
     els.finale.hidden = true;
+    if (els["finale-fx"]) {
+      els["finale-fx"].hidden = true;
+      els["finale-fx"].innerHTML = "";
+    }
+    if (els["santa-anchor"]) els["santa-anchor"].classList.remove("happy");
     els["ar-layer"].hidden = true;
     state.santaVisible = false;
     els["scan-reticle"].hidden = !state.started;
@@ -1775,13 +1772,9 @@
     await requestWakeLock();
     const launchClue = parseClueId(window.location.href);
     if (launchClue) handleClue(launchClue, defaultAnchor(), "url");
-    if (isAndroid() && cameraHeldForSpeech) {
-      logEvent("Camera will start after the introduction finishes.");
-    } else {
-      const cameraOk = await startCamera();
-      if (cameraOk) {
-        beginScanning();
-      }
+    const cameraOk = await startCamera();
+    if (cameraOk) {
+      beginScanning();
     }
     await startNfc();
   }

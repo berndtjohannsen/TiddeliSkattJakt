@@ -1,0 +1,31 @@
+
+start.mp3
+Ho ho ho! Nu börjar vi! Första ledtråden ligger under trappan. Leta noga.
+
+yay.mp3
+Hej och hå.
+
+already.mp3
+Denna har du ju redan hittat. Fortsätt att leta.
+
+clue-1.mp3
+Bra bra braaa! Nu har du hittat första ledtråden. Nästa ledtråd ligger under TV:n i vardagsrummet.
+
+
+clue-2.mp3
+Snyggt jobbat! Nu ska du leta i hallen. Titta bland skorna.
+
+clue-3.mp3
+Tjusigt! Nu är du nära. Leta i köket, under soffan.
+
+finale.mp3
+Tjolahopp! Skatten ligger bakom dörren i lekrummet.
+
+redirect.mp3
+Ho ho! Vänta lite.
+
+redirect-2.mp3
+Hej och hå. Vänta lite. Leta igen.
+
+redirect-3.mp3
+Nja, det var ju inte denna du skulle hitta. Prova igen.
