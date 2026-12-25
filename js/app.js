@@ -59,6 +59,9 @@
   let speechWatch = 0;
   let audioCtx = null;
   let voicePlayer = null;
+  let clipPlayId = 0;
+  let clipMouthRaf = 0;
+  const clipWindows = {};
 
   const els = {};
 
@@ -622,20 +625,79 @@
     voicePlayer.volume = 1;
     voicePlayer.addEventListener("playing", () => {
       state.speechUnlocked = true;
-      if (els["santa-anchor"]) els["santa-anchor"].classList.add("speaking");
+      watchClipMouth(clipPlayId);
       setSpeechStatus("Recorded clip playing.", "ok");
       logEvent("Recorded clip playing.", "ok");
     });
+    voicePlayer.addEventListener("timeupdate", () => {
+      syncMouthToClip(clipPlayId);
+    });
     voicePlayer.addEventListener("ended", () => {
-      if (els["santa-anchor"]) els["santa-anchor"].classList.remove("speaking");
+      stopMouthWatch();
+      setSantaSpeaking(false);
       logEvent("Recorded clip finished.");
     });
+    voicePlayer.addEventListener("pause", () => {
+      if (voicePlayer && voicePlayer.paused) {
+        stopMouthWatch();
+        setSantaSpeaking(false);
+      }
+    });
     voicePlayer.addEventListener("error", () => {
-      if (els["santa-anchor"]) els["santa-anchor"].classList.remove("speaking");
+      stopMouthWatch();
+      setSantaSpeaking(false);
       setSpeechStatus("Recorded clip failed to play. Check media volume and reload the page.", "error");
       logEvent("Recorded clip failed to play. Check media volume and reload the page.", "error");
     });
     return voicePlayer;
+  }
+
+  function clipKey(src) {
+    try {
+      return new URL(src, window.location.href).href;
+    } catch (err) {
+      return src || "";
+    }
+  }
+
+  function measureClipWindow(src) {
+    const key = clipKey(src);
+    if (!key || (clipWindows[key] && (clipWindows[key].ready || clipWindows[key].pending))) return;
+    clipWindows[key] = { ready: false, pending: true, start: 0, end: Infinity };
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) {
+      clipWindows[key] = { ready: false, pending: false, start: 0, end: Infinity };
+      return;
+    }
+    audioCtx = audioCtx || new Ctx();
+    const decode = (data) => new Promise((resolve, reject) => {
+      const copy = data.slice(0);
+      const done = audioCtx.decodeAudioData(copy, resolve, reject);
+      if (done && typeof done.then === "function") done.then(resolve, reject);
+    });
+    fetch(src)
+      .then((response) => {
+        if (!response.ok) throw new Error("clip fetch failed");
+        return response.arrayBuffer();
+      })
+      .then(decode)
+      .then((buffer) => {
+        const samples = buffer.getChannelData(0);
+        const thresh = 0.018;
+        let first = 0;
+        let last = samples.length - 1;
+        while (first < samples.length && Math.abs(samples[first]) < thresh) first += 1;
+        while (last > first && Math.abs(samples[last]) < thresh) last -= 1;
+        clipWindows[key] = {
+          ready: true,
+          pending: false,
+          start: first / buffer.sampleRate,
+          end: Math.min(buffer.duration, (last + 1) / buffer.sampleRate + 0.04)
+        };
+      })
+      .catch(() => {
+        clipWindows[key] = { ready: false, pending: false, start: 0, end: Infinity };
+      });
   }
 
   function preloadVoiceClips() {
@@ -645,6 +707,7 @@
       const clip = new Audio();
       clip.preload = "auto";
       clip.src = VOICE_CLIPS[key];
+      measureClipWindow(VOICE_CLIPS[key]);
     });
   }
 
@@ -695,8 +758,78 @@
     return clipForPrompt(key, text) || knownClip(text);
   }
 
+  function setSantaSpeaking(on) {
+    if (!els["santa-anchor"]) return;
+    els["santa-anchor"].classList.toggle("speaking", !!on);
+  }
+
+  function speechIsActive() {
+    const player = voicePlayer;
+    if (player && !player.paused && !player.ended) return true;
+    if ("speechSynthesis" in window) {
+      try {
+        if (window.speechSynthesis.speaking || window.speechSynthesis.pending) return true;
+      } catch (err) {
+        /* speechSynthesis can throw while shutting down */
+      }
+    }
+    return false;
+  }
+
+  function resolvedClipWindow(player) {
+    if (!player) return null;
+    const win = clipWindows[clipKey(player.currentSrc || player.src)];
+    return win && win.ready ? win : null;
+  }
+
+  function syncMouthToClip(playId) {
+    if (playId !== clipPlayId) return;
+    const player = voicePlayer;
+    if (!player || player.paused || player.ended) {
+      setSantaSpeaking(false);
+      return;
+    }
+    const win = resolvedClipWindow(player);
+    const t = player.currentTime || 0;
+    const duration = Number.isFinite(player.duration) ? player.duration : 0;
+    if (duration && t >= duration - 0.03) {
+      setSantaSpeaking(false);
+      return;
+    }
+    if (win) {
+      setSantaSpeaking(t >= win.start && t < win.end);
+      return;
+    }
+    setSantaSpeaking(true);
+  }
+
+  function stopMouthWatch() {
+    if (!clipMouthRaf) return;
+    window.clearInterval(clipMouthRaf);
+    clipMouthRaf = 0;
+  }
+
+  function watchClipMouth(playId) {
+    stopMouthWatch();
+    syncMouthToClip(playId);
+    clipMouthRaf = window.setInterval(() => {
+      if (playId !== clipPlayId) {
+        stopMouthWatch();
+        return;
+      }
+      syncMouthToClip(playId);
+      const player = voicePlayer;
+      if (!player || player.paused || player.ended) {
+        stopMouthWatch();
+        setSantaSpeaking(false);
+      }
+    }, 40);
+  }
+
   function stopVoice() {
     window.clearTimeout(speakTimer);
+    stopMouthWatch();
+    setSantaSpeaking(false);
     const player = voicePlayer || els["santa-voice"];
     if (player) {
       try {
@@ -717,8 +850,10 @@
 
   function playClip(src) {
     if (!src) return false;
+    clipPlayId += 1;
     stopVoice();
     const player = getVoicePlayer();
+    measureClipWindow(src);
     const absolute = new URL(src, window.location.href).href;
     if (player.src === absolute) {
       try {
@@ -732,7 +867,7 @@
     const playPromise = player.play();
     if (playPromise && typeof playPromise.then === "function") {
       playPromise.catch((err) => {
-        if (els["santa-anchor"]) els["santa-anchor"].classList.remove("speaking");
+        setSantaSpeaking(false);
         setSpeechStatus("Recorded clip was blocked: " + (err && err.message ? err.message : "play failed") + ". Tap again and turn media volume up.", "error");
         logEvent("Recorded clip was blocked: " + (err && err.message ? err.message : "play failed") + ". Tap again and turn media volume up.", "error");
       });
@@ -765,24 +900,25 @@
       started = true;
       window.clearTimeout(speechWatch);
       state.speechUnlocked = true;
-      if (els["santa-anchor"]) els["santa-anchor"].classList.add("speaking");
+      setSantaSpeaking(true);
       setSpeechStatus("Phone speech started with " + (voice ? voice.name : utter.lang) + ".", "ok");
       logEvent("Phone speech started with " + (voice ? voice.name : utter.lang) + ".", "ok");
     };
     utter.onend = () => {
       window.clearTimeout(speechWatch);
-      if (els["santa-anchor"]) els["santa-anchor"].classList.remove("speaking");
+      setSantaSpeaking(false);
       setSpeechStatus("Phone speech finished.", "ok");
       logEvent("Phone speech finished.");
     };
     utter.onerror = (event) => {
       const code = event && event.error ? event.error : "unknown";
       if (code === "interrupted" || code === "canceled") {
+        setSantaSpeaking(false);
         logEvent("Phone speech was canceled.");
         return;
       }
       window.clearTimeout(speechWatch);
-      if (els["santa-anchor"]) els["santa-anchor"].classList.remove("speaking");
+      setSantaSpeaking(false);
       setSpeechStatus("Phone speech failed: " + code + ". Check Text-to-speech settings and media volume.", "error");
       logEvent("Phone speech failed: " + code + ". Check Text-to-speech settings and media volume.", "error");
       if (playRecordedFallback(text)) return;
@@ -800,7 +936,7 @@
         speakNow(text, { allowVoice: false });
         return;
       }
-      if (els["santa-anchor"]) els["santa-anchor"].classList.remove("speaking");
+      setSantaSpeaking(false);
       logEvent("Phone speech did not start. On the Pixel, open Settings, search Text-to-speech, and turn media volume up.", "error");
       if (playRecordedFallback(text)) return;
     }, isAndroid() ? 2500 : 1200);
@@ -810,6 +946,7 @@
     if (!text) return;
     state.lastSpeech = text;
     state.lastPromptKey = key || "";
+    stopVoice();
     const clip = clipForText(text, key);
     if (clip) {
       playClip(clip);
@@ -1489,10 +1626,25 @@
     showSanta(box || defaultAnchor(), state.clues[clueId], clueId, true, clueId);
     if (clueId === "finale" && state.found.includes("finale")) {
       playFinaleEffect();
-      window.setTimeout(() => {
-        els.finale.hidden = false;
-      }, 4200);
+      scheduleFinaleOverlay();
     }
+  }
+
+  function scheduleFinaleOverlay() {
+    window.clearTimeout(scheduleFinaleOverlay.timer);
+    const started = Date.now();
+    const tryShow = () => {
+      const speaking = speechIsActive();
+      const elapsed = Date.now() - started;
+      if ((!speaking && elapsed >= 4200) || elapsed >= 9000) {
+        els.finale.hidden = false;
+        document.body.classList.add("finale-open");
+        updateSantaPose();
+        return;
+      }
+      scheduleFinaleOverlay.timer = window.setTimeout(tryShow, 200);
+    };
+    scheduleFinaleOverlay.timer = window.setTimeout(tryShow, 4200);
   }
 
   function playFinaleEffect() {
@@ -1579,14 +1731,15 @@
 
   function updateSantaPose() {
     if (!state.santaVisible) return;
+    const finaleOpen = document.body.classList.contains("finale-open");
     const desiredX = state.anchor.x + state.pan.x;
-    const desiredY = state.anchor.y + state.pan.y;
+    const desiredY = (finaleOpen ? Math.min(state.anchor.y, window.innerHeight * 0.36) : state.anchor.y) + state.pan.y;
     const marginX = 120;
     const marginY = 130;
     const minX = marginX;
     const maxX = window.innerWidth - marginX;
     const minY = marginY + 36;
-    const maxY = window.innerHeight - marginY;
+    const maxY = window.innerHeight - marginY - (finaleOpen ? 150 : 0);
     const x = clamp(desiredX, minX, maxX);
     const y = clamp(desiredY, minY, maxY);
     const pinned = Math.abs(desiredX - x) > 1 || Math.abs(desiredY - y) > 1;
@@ -1749,6 +1902,8 @@
     saveState();
     updateProgress();
     els.finale.hidden = true;
+    document.body.classList.remove("finale-open");
+    window.clearTimeout(scheduleFinaleOverlay.timer);
     if (els["finale-fx"]) {
       els["finale-fx"].hidden = true;
       els["finale-fx"].innerHTML = "";
@@ -1760,7 +1915,8 @@
   }
 
   async function startHunt() {
-    unlockSpeech();
+    unlockAudio();
+    getVoicePlayer();
     state.started = true;
     els["start-screen"].hidden = true;
     els["kid-progress"].hidden = false;
@@ -1772,6 +1928,7 @@
     await requestWakeLock();
     const launchClue = parseClueId(window.location.href);
     if (launchClue) handleClue(launchClue, defaultAnchor(), "url");
+    else showSanta(defaultAnchor(), state.intro, null, false, "start");
     const cameraOk = await startCamera();
     if (cameraOk) {
       beginScanning();
