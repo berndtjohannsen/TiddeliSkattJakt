@@ -433,25 +433,6 @@ html, body {
 }
 .star.got { opacity: 0.25; transform: scale(0.7); animation: none; }
 
-.edge-arrow {
-  position: absolute;
-  z-index: 12;
-  width: 48px;
-  height: 48px;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  background: rgba(200, 30, 30, 0.92);
-  font-size: 28px;
-  font-weight: 700;
-}
-.center-btn {
-  position: absolute;
-  left: 50%;
-  bottom: calc(78px + var(--safe-bottom));
-  transform: translateX(-50%);
-  z-index: 13;
-}
 .play-again {
   margin-top: 12px;
   width: 64px;
@@ -503,9 +484,7 @@ body.finale-open .ar-layer {
   pointer-events: none;
 }
 body.finale-open .santa-anchor,
-body.finale-open .star,
-body.finale-open .center-btn,
-body.finale-open .edge-arrow {
+body.finale-open .star {
   pointer-events: auto;
 }
 .finale-sparkles {

@@ -40,7 +40,7 @@
     anchor: { x: 0, y: 0, scale: 1 },
     pan: { x: 0, y: 0 },
     drag: { active: false, x: 0, y: 0, panX: 0, panY: 0 },
-    orient: { active: false, beta0: 0, gamma0: 0 },
+    orient: { active: false, beta0: 0, gamma0: 0, beta: 0, gamma: 0, targetX: 0, targetY: 0, raf: 0 },
     brightness: 1,
     currentClue: null,
     lastSpeech: "",
@@ -78,7 +78,7 @@
       "camera-banner", "camera-error-text", "btn-retry-camera", "btn-dismiss-banner",
       "start-screen", "btn-start", "ar-layer", "santa-anchor", "santa-glow",
       "santa-voice",
-      "stars", "edge-arrow", "btn-center", "finale", "finale-fx", "btn-play-again",
+      "stars", "finale", "finale-fx", "btn-play-again",
       "editor-modal", "btn-close-editor", "clue-form", "edit-intro", "edit-1",
       "edit-2", "edit-3", "edit-finale", "edit-yay", "edit-already", "edit-redirects",
       "btn-reset-hunt", "print-modal", "btn-close-print",
@@ -1708,7 +1708,10 @@
       scale: scaleFromBox(box)
     };
     state.pan = { x: 0, y: 0 };
+    stopOrientLoop();
     state.orient.active = false;
+    state.orient.targetX = 0;
+    state.orient.targetY = 0;
     els["ar-layer"].hidden = false;
     els["santa-anchor"].classList.remove("pop");
     void els["santa-anchor"].offsetWidth;
@@ -1768,41 +1771,33 @@
     const maxY = window.innerHeight - marginY - (finaleOpen ? 150 : 0);
     const x = clamp(desiredX, minX, maxX);
     const y = clamp(desiredY, minY, maxY);
-    const pinned = Math.abs(desiredX - x) > 1 || Math.abs(desiredY - y) > 1;
     const anchor = els["santa-anchor"];
     anchor.style.left = x + "px";
     anchor.style.top = y + "px";
     anchor.style.transform = "translate(-50%, -50%) scale(" + state.anchor.scale + ")";
     anchor.style.filter = "brightness(" + state.brightness.toFixed(2) + ") drop-shadow(0 0 18px rgba(245, 196, 81, " + (0.25 + (1.15 - state.brightness) * 0.35).toFixed(2) + "))";
+  }
 
-    const arrow = els["edge-arrow"];
-    if (pinned) {
-      let symbol = "←";
-      let ax = x;
-      let ay = y;
-      if (desiredX < minX) {
-        symbol = "←";
-        ax = 28;
-      } else if (desiredX > maxX) {
-        symbol = "→";
-        ax = window.innerWidth - 28;
-      } else if (desiredY < minY) {
-        symbol = "↑";
-        ay = 56;
-      } else {
-        symbol = "↓";
-        ay = window.innerHeight - 56;
+  function stopOrientLoop() {
+    if (!state.orient.raf) return;
+    window.cancelAnimationFrame(state.orient.raf);
+    state.orient.raf = 0;
+  }
+
+  function startOrientLoop() {
+    if (state.orient.raf) return;
+    const tick = () => {
+      state.orient.raf = 0;
+      if (!state.santaVisible || state.drag.active) return;
+      const ease = 0.16;
+      state.pan.x += (state.orient.targetX - state.pan.x) * ease;
+      state.pan.y += (state.orient.targetY - state.pan.y) * ease;
+      updateSantaPose();
+      if (Math.abs(state.orient.targetX - state.pan.x) > 0.25 || Math.abs(state.orient.targetY - state.pan.y) > 0.25) {
+        state.orient.raf = window.requestAnimationFrame(tick);
       }
-      arrow.hidden = false;
-      arrow.textContent = symbol;
-      arrow.style.left = ax + "px";
-      arrow.style.top = ay + "px";
-      arrow.style.transform = "translate(-50%, -50%)";
-      els["btn-center"].hidden = false;
-    } else {
-      arrow.hidden = true;
-      els["btn-center"].hidden = true;
-    }
+    };
+    state.orient.raf = window.requestAnimationFrame(tick);
   }
 
   function onOrientation(event) {
@@ -1812,13 +1807,15 @@
       state.orient.active = true;
       state.orient.beta0 = event.beta;
       state.orient.gamma0 = event.gamma;
+      state.orient.beta = event.beta;
+      state.orient.gamma = event.gamma;
       return;
     }
-    const dx = (event.gamma - state.orient.gamma0) * 7;
-    const dy = (event.beta - state.orient.beta0) * 7;
-    state.pan.x = dx;
-    state.pan.y = dy;
-    updateSantaPose();
+    state.orient.beta += (event.beta - state.orient.beta) * 0.22;
+    state.orient.gamma += (event.gamma - state.orient.gamma) * 0.22;
+    state.orient.targetX = (state.orient.gamma - state.orient.gamma0) * 6;
+    state.orient.targetY = (state.orient.beta - state.orient.beta0) * 6;
+    startOrientLoop();
   }
 
   function pointerDown(event) {
@@ -2038,11 +2035,6 @@
       els["print-modal"].hidden = true;
     });
     els["btn-do-print"].addEventListener("click", () => window.print());
-    els["btn-center"].addEventListener("click", () => {
-      state.pan = { x: 0, y: 0 };
-      state.orient.active = false;
-      updateSantaPose();
-    });
     els["btn-play-again"].addEventListener("click", () => {
       resetHunt();
     });
