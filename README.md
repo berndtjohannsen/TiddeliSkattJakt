@@ -42,14 +42,14 @@ Parents can change Santa's language and voice in Admin. The defaults live in `js
 
 ```js
 window.SANTA_HUNT_CONFIG = {
-  lang: "en-US",
+  lang: "sv-SE",
   voice: "recorded"
 };
 ```
 
-Use a BCP 47 code such as `en-US` or `sv-SE`. Admin lists only languages that the phone actually has a voice for. English stays available because of the recorded Santa clips.
+Use a BCP 47 code such as `en-US` or `sv-SE`. Admin lists English, Swedish, and the phone language.
 
-`recorded` keeps the English Santa clips, which are more reliable on some Android phones. Other languages, and any specifically chosen phone voice, use text-to-speech.
+`recorded` plays the clips in `prompts.json`, which is more reliable on some Android phones. A specifically chosen phone voice uses text-to-speech.
 
 ## Prompts
 
@@ -57,7 +57,7 @@ Edit `prompts.json`. That is the one place for every spoken line, whether Santa 
 
 ```json
 "start": {
-  "text": "Ho ho ho! Let the hunt begin!",
+  "text": "Ho ho ho! Nu börjar vi! Första ledtråden ligger under trappan. Leta noga.",
   "clip": "audio/start.mp3"
 }
 ```

@@ -161,7 +161,7 @@
     const raw = window.SANTA_HUNT_CONFIG && typeof window.SANTA_HUNT_CONFIG === "object"
       ? window.SANTA_HUNT_CONFIG
       : {};
-    const lang = typeof raw.lang === "string" && raw.lang.trim() ? raw.lang.trim() : "en-US";
+    const lang = typeof raw.lang === "string" && raw.lang.trim() ? raw.lang.trim() : "sv-SE";
     const voice = typeof raw.voice === "string" ? raw.voice : (langBaseSafe(lang) === "en" ? "recorded" : "");
     const prompts = normalizePrompts(raw.prompts);
     return {
@@ -202,19 +202,19 @@
     const clues = prompts.clues && typeof prompts.clues === "object" ? prompts.clues : {};
     const redirects = redirectLines(prompts.redirects);
     return {
-      start: readPrompt(prompts.start, "Ho ho ho! Let the hunt begin!"),
-      yay: readPrompt(prompts.yay, "Yay!"),
-      already: readPrompt(prompts.already, "You already found that one! Keep hunting for the next clue."),
+      start: readPrompt(prompts.start, "Ho ho ho! Nu börjar vi! Första ledtråden ligger under trappan. Leta noga."),
+      yay: readPrompt(prompts.yay, "Hej och hå."),
+      already: readPrompt(prompts.already, "Denna har du ju redan hittat. Fortsätt att leta."),
       redirects: redirects.length ? redirects : [
-        "Ho ho! Slow down, little elf. Let's find the next clue first!",
-        "Not yet! Santa still needs you to find the next clue.",
-        "That card can wait. Hunt for the next clue first!"
+        "Ho ho! Vänta lite.",
+        "Hej och hå. Vänta lite. Leta igen.",
+        "Nja, det var ju inte denna du skulle hitta. Prova igen."
       ],
       clues: {
-        "1": readPrompt(clues["1"], "Ho ho ho! You found the first clue. The next card is hiding near something warm and cozy, like a sofa or a favorite blanket."),
-        "2": readPrompt(clues["2"], "Wonderful work! Santa's second riddle: look where the family keeps cold treats and midnight snacks."),
-        "3": readPrompt(clues["3"], "Almost there, little elf! The third clue is waiting near coats, shoes, or the front door."),
-        finale: readPrompt(clues.finale, "You did it! Follow the sparkle to the Christmas tree. Your treasure is waiting nearby.")
+        "1": readPrompt(clues["1"], "Bra bra braaa! Nu har du hittat första ledtråden. Nästa ledtråd ligger under TV:n i vardagsrummet."),
+        "2": readPrompt(clues["2"], "Snyggt jobbat! Nu ska du leta i hallen. Titta bland skorna."),
+        "3": readPrompt(clues["3"], "Tjusigt! Nu är du nära. Leta i köket, under soffan."),
+        finale: readPrompt(clues.finale, "Tjolahopp! Skatten ligger bakom dörren i lekrummet.")
       }
     };
   }
@@ -261,18 +261,54 @@
 
   function migrateLegacyPrompts() {
     const oldAlready = "You already found that one! Next up is clue {n}.";
+    const oldEnglish = {
+      start: "Ho ho ho! Let the hunt begin!",
+      yay: "Yay!",
+      already: "You already found that one! Keep hunting for the next clue.",
+      redirects: [
+        "Ho ho! Slow down, little elf. Let's find the next clue first!",
+        "Not yet! Santa still needs you to find the next clue.",
+        "That card can wait. Hunt for the next clue first!"
+      ],
+      clues: {
+        "1": "Ho ho ho! You found the first clue. The next card is hiding near something warm and cozy, like a sofa or a favorite blanket.",
+        "2": "Wonderful work! Santa's second riddle: look where the family keeps cold treats and midnight snacks.",
+        "3": "Almost there, little elf! The third clue is waiting near coats, shoes, or the front door.",
+        finale: "You did it! Follow the sparkle to the Christmas tree. Your treasure is waiting nearby."
+      }
+    };
     const oldRedirects = [
       "Ho ho! Slow down, little elf. Let's find clue {n} first!",
       "Not yet! Santa still needs you to find clue {n}.",
       "That card is a sneaky one. Hunt for clue {n} next!"
     ];
     let changed = false;
-    if (state.already === oldAlready || state.already.indexOf("{n}") !== -1) {
+    if (state.intro === oldEnglish.start) {
+      state.intro = CONFIG.prompts.start;
+      changed = true;
+    }
+    if (state.yay === oldEnglish.yay) {
+      state.yay = CONFIG.prompts.yay;
+      changed = true;
+    }
+    if (state.already === oldAlready || state.already === oldEnglish.already || state.already.indexOf("{n}") !== -1) {
       state.already = CONFIG.prompts.already;
       changed = true;
     }
-    if (state.redirects.some((line) => oldRedirects.indexOf(line) !== -1 || line.indexOf("{n}") !== -1)) {
+    CLUE_ORDER.forEach((id) => {
+      if (state.clues[id] === oldEnglish.clues[id]) {
+        state.clues[id] = CONFIG.prompts.clues[id];
+        changed = true;
+      }
+    });
+    if (
+      state.redirects.some((line) => oldRedirects.indexOf(line) !== -1 || oldEnglish.redirects.indexOf(line) !== -1 || line.indexOf("{n}") !== -1)
+    ) {
       state.redirects = CONFIG.prompts.redirects.slice();
+      changed = true;
+    }
+    if (CONFIG.voice === "recorded" && state.speechVoice === "") {
+      state.speechVoice = "recorded";
       changed = true;
     }
     if (changed) saveState();
@@ -290,10 +326,10 @@
     return normalizeLang(code).split("-")[0];
   }
 
-  function usesRecordedEnglish() {
-    if (langBase(state.speechLang) !== "en") return false;
-    if (isAndroid()) return true;
-    return state.speechVoice === "recorded";
+  function usesRecordedVoice() {
+    if (state.speechVoice === "recorded") return true;
+    if (isAndroid() && CONFIG.voice === "recorded" && state.speechVoice !== "") return true;
+    return false;
   }
 
   function setVersionLabels() {
@@ -418,7 +454,7 @@
       setSpeechStatus("This browser has no text-to-speech.", "error");
       return;
     }
-    if (usesRecordedEnglish()) {
+    if (usesRecordedVoice()) {
       setSpeechStatus("Recorded Santa is ready.", "ok");
       return;
     }
@@ -487,11 +523,6 @@
       || langs[0]
       || CONFIG.lang;
     state.speechLang = fallback;
-    if (langBase(state.speechLang) === "en") {
-      if (state.speechVoice !== "recorded") state.speechVoice = "recorded";
-    } else if (state.speechVoice === "recorded") {
-      state.speechVoice = "";
-    }
     saveState();
   }
 
@@ -510,9 +541,7 @@
     );
 
     const voiceOptions = [];
-    if (langBase(state.speechLang) === "en") {
-      voiceOptions.push({ value: "recorded", label: "Recorded Santa" });
-    }
+    voiceOptions.push({ value: "recorded", label: "Recorded Santa" });
     voiceOptions.push({ value: "", label: "Automatic phone voice" });
     const matching = isAndroid() ? [] : voices.filter((voice) => voiceMatches(voice, state.speechLang, false));
     matching.forEach((voice) => {
@@ -533,7 +562,7 @@
   function applySpeechSettings() {
     document.documentElement.lang = state.speechLang;
     fillSpeechControls();
-    if (usesRecordedEnglish()) preloadVoiceClips();
+    if (usesRecordedVoice()) preloadVoiceClips();
     saveState();
   }
 
@@ -542,10 +571,12 @@
     const previousVoice = state.speechVoice;
     state.speechLang = nextLang;
     const matching = listVoices().some((voice) => voiceKey(voice) === previousVoice && voiceMatches(voice, nextLang, false));
-    if (langBase(nextLang) === "en") {
-      state.speechVoice = previousVoice === "recorded" || matching ? previousVoice : "recorded";
+    if (previousVoice === "") {
+      state.speechVoice = "";
+    } else if (previousVoice === "recorded") {
+      state.speechVoice = "recorded";
     } else {
-      state.speechVoice = matching ? previousVoice : "";
+      state.speechVoice = matching ? previousVoice : (CONFIG.voice === "recorded" ? "recorded" : "");
     }
     applySpeechSettings();
   }
@@ -701,7 +732,7 @@
   }
 
   function preloadVoiceClips() {
-    if (!usesRecordedEnglish()) return;
+    if (!usesRecordedVoice()) return;
     Object.keys(VOICE_CLIPS).forEach((key) => {
       if (!VOICE_CLIPS[key]) return;
       const clip = new Audio();
@@ -721,7 +752,7 @@
   }
 
   function clipForPrompt(key, text) {
-    if (!usesRecordedEnglish() || !key || !VOICE_CLIPS[key]) return "";
+    if (!usesRecordedVoice() || !key || !VOICE_CLIPS[key]) return "";
     if (key === "redirect") {
       return REDIRECT_LINES.indexOf(text) !== -1 || CONFIG.prompts.redirects.indexOf(text) !== -1
         ? VOICE_CLIPS.redirect
@@ -754,7 +785,7 @@
   }
 
   function clipForText(text, key) {
-    if (!text || !usesRecordedEnglish()) return "";
+    if (!text || !usesRecordedVoice()) return "";
     return clipForPrompt(key, text) || knownClip(text);
   }
 
@@ -952,7 +983,7 @@
       playClip(clip);
       return;
     }
-    if (usesRecordedEnglish()) {
+    if (usesRecordedVoice()) {
       logEvent("No recorded clip for this text; using phone speech.");
     }
     if (!("speechSynthesis" in window)) {

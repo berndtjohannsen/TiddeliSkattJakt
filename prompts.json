@@ -1,39 +1,39 @@
 {
   "start": {
-    "text": "Ho ho ho! Let the hunt begin!",
+    "text": "Ho ho ho! Nu börjar vi! Första ledtråden ligger under trappan. Leta noga.",
     "clip": "audio/start.mp3"
   },
   "yay": {
-    "text": "Yay!",
+    "text": "Hej och hå.",
     "clip": "audio/yay.mp3"
   },
   "already": {
-    "text": "You already found that one! Keep hunting for the next clue.",
+    "text": "Denna har du ju redan hittat. Fortsätt att leta.",
     "clip": "audio/already.mp3"
   },
   "redirects": {
     "lines": [
-      "Ho ho! Slow down, little elf. Let's find the next clue first!",
-      "Not yet! Santa still needs you to find the next clue.",
-      "That card can wait. Hunt for the next clue first!"
+      "Ho ho! Vänta lite.",
+      "Hej och hå. Vänta lite. Leta igen.",
+      "Nja, det var ju inte denna du skulle hitta. Prova igen."
     ],
     "clip": "audio/redirect.mp3"
   },
   "clues": {
     "1": {
-      "text": "Ho ho ho! You found the first clue. The next card is hiding near something warm and cozy, like a sofa or a favorite blanket.",
+      "text": "Bra bra braaa! Nu har du hittat första ledtråden. Nästa ledtråd ligger under TV:n i vardagsrummet.",
       "clip": "audio/clue-1.mp3"
     },
     "2": {
-      "text": "Wonderful work! Santa's second riddle: look where the family keeps cold treats and midnight snacks.",
+      "text": "Snyggt jobbat! Nu ska du leta i hallen. Titta bland skorna.",
       "clip": "audio/clue-2.mp3"
     },
     "3": {
-      "text": "Almost there, little elf! The third clue is waiting near coats, shoes, or the front door.",
+      "text": "Tjusigt! Nu är du nära. Leta i köket, under soffan.",
       "clip": "audio/clue-3.mp3"
     },
     "finale": {
-      "text": "You did it! Follow the sparkle to the Christmas tree. Your treasure is waiting nearby.",
+      "text": "Tjolahopp! Skatten ligger bakom dörren i lekrummet.",
       "clip": "audio/finale.mp3"
     }
   }
