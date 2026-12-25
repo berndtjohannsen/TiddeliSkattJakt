@@ -372,7 +372,7 @@
       const reloadKey = "santas-ar-hunt-reloaded-" + APP_VERSION;
       if (!sessionStorage.getItem(reloadKey)) {
         sessionStorage.setItem(reloadKey, "1");
-        window.location.reload();
+        window.location.replace(window.location.pathname + "?v=" + encodeURIComponent(APP_VERSION));
         return true;
       }
     }
@@ -753,12 +753,7 @@
 
   function clipForPrompt(key, text) {
     if (!usesRecordedVoice() || !key || !VOICE_CLIPS[key]) return "";
-    if (key === "redirect") {
-      return REDIRECT_LINES.indexOf(text) !== -1 || CONFIG.prompts.redirects.indexOf(text) !== -1
-        ? VOICE_CLIPS.redirect
-        : "";
-    }
-    return text === defaultTextForKey(key) ? VOICE_CLIPS[key] : "";
+    return VOICE_CLIPS[key];
   }
 
   function knownClip(text) {
@@ -785,7 +780,7 @@
   }
 
   function clipForText(text, key) {
-    if (!text || !usesRecordedVoice()) return "";
+    if (!usesRecordedVoice()) return "";
     return clipForPrompt(key, text) || knownClip(text);
   }
 

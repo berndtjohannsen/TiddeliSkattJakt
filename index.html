@@ -11,24 +11,41 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" href="icons/icon-192.png" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
-  <link rel="stylesheet" href="css/app.css" />
+  <link rel="stylesheet" href="css/app.css" id="app-css" />
   <script>
     (function () {
       var KEY = "santas-ar-hunt-version";
+      function loadScript(src) {
+        return new Promise(function (resolve, reject) {
+          var script = document.createElement("script");
+          script.src = src;
+          script.onload = resolve;
+          script.onerror = reject;
+          document.head.appendChild(script);
+        });
+      }
+      function startApp(version) {
+        var q = "?v=" + encodeURIComponent(version || "dev");
+        var css = document.getElementById("app-css");
+        if (css) css.href = "css/app.css" + q;
+        return loadScript("js/config.js" + q)
+          .then(function () { return loadScript("js/qrcode.min.js" + q); })
+          .then(function () { return loadScript("js/app.js" + q); });
+      }
       fetch("version.txt", { cache: "no-store" }).then(function (response) {
         return response.text();
       }).then(function (text) {
         var version = String(text || "").trim();
-        if (!version) return;
+        if (!version) return startApp("dev");
         var previous = localStorage.getItem(KEY);
         if (!previous || previous === version) {
           localStorage.setItem(KEY, version);
-          return;
+          return startApp(version);
         }
         var reloadKey = "santas-ar-hunt-reloaded-" + version;
         if (sessionStorage.getItem(reloadKey)) {
           localStorage.setItem(KEY, version);
-          return;
+          return startApp(version);
         }
         sessionStorage.setItem(reloadKey, "1");
         var jobs = [];
@@ -42,16 +59,15 @@
             return Promise.all(regs.map(function (reg) { return reg.unregister(); }));
           }));
         }
-        Promise.all(jobs).then(function () {
+        return Promise.all(jobs).then(function () {
           localStorage.setItem(KEY, version);
-          location.reload();
+          location.replace(location.pathname + "?v=" + encodeURIComponent(version));
         });
-      }).catch(function () {});
+      }).catch(function () {
+        return startApp("dev");
+      });
     })();
   </script>
-  <script src="js/config.js" defer></script>
-  <script src="js/qrcode.min.js" defer></script>
-  <script src="js/app.js" defer></script>
 </head>
 <body>
   <video id="camera" playsinline muted autoplay></video>
