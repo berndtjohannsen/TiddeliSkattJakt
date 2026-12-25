@@ -794,12 +794,12 @@ html, body {
   50% { transform: translateY(-5px); }
 }
 @keyframes cheer-left {
-  0%, 100% { transform: rotate(-28deg); }
-  50% { transform: rotate(-58deg); }
+  0%, 100% { transform: rotate(-108deg); }
+  50% { transform: rotate(-138deg); }
 }
 @keyframes cheer-right {
-  0%, 100% { transform: rotate(28deg); }
-  50% { transform: rotate(58deg); }
+  0%, 100% { transform: rotate(108deg); }
+  50% { transform: rotate(138deg); }
 }
 @keyframes cheek-happy {
   0%, 100% { opacity: 0.85; transform: scale(1.08); }
