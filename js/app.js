@@ -7,8 +7,8 @@
   const VERSION_KEY = "santas-ar-hunt-version";
   const CLUE_ORDER = ["1", "2", "3", "finale"];
   const SCAN_MS = 180;
-  const NFC_DEBOUNCE_MS = 3000;
-  const QR_DEBOUNCE_MS = 2500;
+  const NFC_DEBOUNCE_MS = 8000;
+  const QR_DEBOUNCE_MS = 8000;
   const LIGHT_MS = 1200;
   let DEFAULT_CLUES = CONFIG.prompts.clues;
   let REDIRECT_LINES = CONFIG.prompts.redirects;
@@ -34,6 +34,7 @@
     lastQrAt: 0,
     lastQrId: "",
     lastNfcAt: 0,
+    lastNfcId: "",
     wakeLock: null,
     santaVisible: false,
     expectedPop: false,
@@ -1542,7 +1543,15 @@
         const clueId = parseClueId(hit.text);
         if (clueId) {
           const now = Date.now();
-          if (!(clueId === state.lastQrId && now - state.lastQrAt < QR_DEBOUNCE_MS)) {
+          if (clueId === state.lastQrId) {
+            if (now - state.lastQrAt < QR_DEBOUNCE_MS) {
+              state.lastQrAt = now;
+            } else {
+              state.lastQrAt = now;
+              logEvent("QR read clue " + clueId + ".", "ok");
+              handleClue(clueId, hit.box, "qr");
+            }
+          } else {
             state.lastQrAt = now;
             state.lastQrId = clueId;
             logEvent("QR read clue " + clueId + ".", "ok");
@@ -1589,16 +1598,19 @@
       await ndef.scan();
       ndef.addEventListener("reading", (event) => {
         const now = Date.now();
-        if (now - state.lastNfcAt < NFC_DEBOUNCE_MS) return;
         const records = (event.message && event.message.records) || [];
         for (const record of records) {
           const payload = decodeNdefRecord(record) || event.serialNumber || "";
           const clueId = parseClueId(payload);
-          if (clueId) {
+          if (!clueId) continue;
+          if (clueId === state.lastNfcId && now - state.lastNfcAt < NFC_DEBOUNCE_MS) {
             state.lastNfcAt = now;
-            handleClue(clueId, defaultAnchor(), "nfc");
             break;
           }
+          state.lastNfcAt = now;
+          state.lastNfcId = clueId;
+          handleClue(clueId, defaultAnchor(), "nfc");
+          break;
         }
       });
       ndef.addEventListener("readingerror", () => {
@@ -1922,6 +1934,10 @@
     state.found = [];
     state.stars = {};
     state.currentClue = null;
+    state.lastQrAt = 0;
+    state.lastQrId = "";
+    state.lastNfcAt = 0;
+    state.lastNfcId = "";
     saveState();
     updateProgress();
     els.finale.hidden = true;
@@ -1932,9 +1948,15 @@
       els["finale-fx"].innerHTML = "";
     }
     if (els["santa-anchor"]) els["santa-anchor"].classList.remove("happy");
+    stopVoice();
+    if (state.started) {
+      els["scan-reticle"].hidden = true;
+      showSanta(defaultAnchor(), state.intro, null, false, "start");
+      return;
+    }
     els["ar-layer"].hidden = true;
     state.santaVisible = false;
-    els["scan-reticle"].hidden = !state.started;
+    els["scan-reticle"].hidden = true;
   }
 
   async function startHunt() {
